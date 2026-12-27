@@ -15,5 +15,5 @@ To add it to Game Vibes on Omarchy, copy the `star-pinball` folder into `~/Games
 
 ## Credits
 
-- Made with Game Vibes on [Omarchy](https://omarchy.org).
-- [three.js](https://threejs.org) 0.180.0, MIT license (`three.min.js`).
+- Made with Game Vibes on [Omarchy](https://omarchy.org). Released under the MIT license (see `LICENSE`).
+- [three.js](https://threejs.org) 0.180.0, MIT license (`three.min.js`, see `THIRD-PARTY-NOTICES`).
