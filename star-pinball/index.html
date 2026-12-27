@@ -1,0 +1,1716 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Star Pinball</title>
+<meta name="description" content="3D pinball adrift in deep space">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
+  canvas { display: block; }
+  #hud { position: fixed; inset: 16px 20px auto 20px; display: flex; justify-content: space-between; font-size: 20px; pointer-events: none; }
+  .screen { position: fixed; inset: 0; display: none; place-items: center; text-align: center; pointer-events: none; background: color-mix(in srgb, var(--background) 45%, transparent); }
+  .screen.show { display: grid; }
+  .screen > div { padding: 28px 44px; border-radius: 14px; background: color-mix(in srgb, var(--background) 88%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); }
+  .screen button, .screen [data-click] { pointer-events: auto; }
+  .screen h1 { margin: 0 0 16px; font-size: 64px; letter-spacing: 4px; color: var(--accent); }
+  .screen p { margin: 8px 0; font-size: 18px; }
+  .key { color: var(--accent); }
+  .dim { color: color-mix(in srgb, var(--foreground) 55%, var(--background)); }
+  #mid { position: fixed; top: 16px; left: 0; right: 0; text-align: center; font-size: 18px; pointer-events: none; }
+  #msg { position: fixed; top: 22%; left: 0; right: 0; text-align: center; font-size: 38px; font-weight: bold; letter-spacing: 3px; color: var(--accent); pointer-events: none; opacity: 0; transform: scale(0.8); transition: opacity .2s, transform .2s; text-shadow: 0 0 18px color-mix(in srgb, var(--accent) 60%, transparent); }
+  #msg.show { opacity: 1; transform: scale(1); }
+  #msg.pop { animation: msgpop .28s cubic-bezier(.2,1.8,.4,1); }
+  @keyframes msgpop { 0% { transform: scale(1.6); } 100% { transform: scale(1); } }
+  #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: var(--foreground); mix-blend-mode: screen; }
+  #launch { position: fixed; bottom: 28px; left: 28px; text-align: center; font-size: 16px; pointer-events: none; display: none; }
+  #launch.show { display: block; }
+  #bar { width: 220px; height: 10px; margin: 8px auto 0; border-radius: 5px; border: 1px solid var(--accent); overflow: hidden; }
+  #charge { height: 100%; width: 0; background: var(--accent); }
+  #score { display: inline-block; transform-origin: left center; font-weight: bold; }
+  .pop { position: fixed; pointer-events: none; font-weight: bold; font-size: 19px; opacity: 0; transform: translate(-50%, -50%); text-shadow: 0 0 8px currentColor; }
+  .pop.go { animation: popup .85s ease-out forwards; }
+  @keyframes popup { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.6); } 15% { opacity: 1; transform: translate(-50%, -100%) scale(1.2); } 100% { opacity: 0; transform: translate(-50%, -280%) scale(1); } }
+  #fx { position: fixed; right: 24px; bottom: 28px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; font-size: 15px; letter-spacing: 1px; }
+  .chip { display: none; min-width: 150px; padding: 7px 12px; border-radius: 8px; border: 1px solid currentColor; background: color-mix(in srgb, var(--background) 82%, transparent); }
+  .chip.on { display: block; }
+  .chip i { display: block; height: 3px; margin-top: 6px; border-radius: 2px; background: currentColor; }
+  #help table { margin: 12px auto; border-spacing: 20px 6px; font-size: 18px; text-align: left; }
+  /* the glass look over the table */
+  #vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, color-mix(in srgb, var(--background) 70%, transparent)); }
+  #hud { align-items: flex-start; }
+  #score { font-size: 34px; line-height: 1; color: var(--yellow); text-shadow: 0 0 18px color-mix(in srgb, var(--yellow) 45%, transparent); }
+  #hud, #launch, #score, #hud .dim { font-variant-numeric: tabular-nums; }
+  #balls:not(:empty), #launch { padding: 7px 16px; border-radius: 999px; background: color-mix(in srgb, var(--background) 72%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+  #mid { color: var(--foreground); font-size: 16px; letter-spacing: 1px; }
+  #launch { border-radius: 14px; padding: 12px 18px; box-sizing: border-box; width: min(260px, 26vw); line-height: 1.5; }
+  #bar { width: 100%; box-sizing: border-box; }
+  #msg { text-shadow: 0 0 4px var(--background), 0 0 10px var(--background), 0 0 22px var(--background); -webkit-text-stroke: 5px var(--background); paint-order: stroke fill; }
+  .screen { background: color-mix(in srgb, var(--background) 22%, transparent); }
+  .screen > div { background: color-mix(in srgb, var(--background) 82%, transparent); backdrop-filter: blur(10px); border-color: color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 20px; box-shadow: 0 0 60px color-mix(in srgb, var(--accent) 22%, transparent); max-width: 860px; }
+  .screen h1 { background: linear-gradient(180deg, var(--yellow), var(--orange)); background-clip: text; -webkit-background-clip: text; color: transparent; }
+  #ctl { position: fixed; top: 52px; right: 20px; }
+  #ctl button { font: inherit; font-size: 14px; color: var(--foreground); background: color-mix(in srgb, var(--background) 66%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 22%, transparent); border-radius: 10px; padding: 8px 12px; cursor: pointer; transition: transform .08s, border-color .12s; }
+  #ctl button:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .th { font: inherit; font-size: 13px; color: var(--foreground); background: color-mix(in srgb, var(--background) 70%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 22%, transparent); border-radius: 999px; padding: 5px 12px 5px 6px; margin: 3px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; transition: transform .1s, border-color .15s, box-shadow .15s; }
+  .th:hover { transform: translateY(-2px); }
+  .th.on { border-color: var(--accent); box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 50%, transparent); }
+  .th i { width: 16px; height: 16px; border-radius: 50%; }
+</style>
+<!-- three.js 0.180 and its bloom passes, as one global THREE. Game Vibes keeps
+     three.min.js beside the games, since a page opened from a file can load a
+     script next to it but not a module. -->
+<script src="../three.min.js"></script>
+</head>
+<body>
+<div id="vignette"></div>
+<div id="hud"><span id="score">0</span><span class="dim">BEST <span id="best">—</span></span></div>
+<div id="mid" class="dim"><span id="balls"></span></div>
+<div id="msg"></div>
+<div id="flash"></div>
+<div id="fx"></div>
+<div id="ctl"><button id="btn-theme"></button></div>
+<div id="launch"><span class="key">Hold Space</span> to pull the plunger, release to launch<div id="bar"><div id="charge"></div></div></div>
+
+<div id="title" class="screen show"><div>
+  <h1>STAR PINBALL</h1>
+  <p>Keep the comet in play: smash planets, shoot down the saucer, grab power-ups, feed the black hole.</p>
+  <p><span class="key">←</span> <span class="key">→</span> or <span class="key">A</span> <span class="key">D</span> flippers · hold <span class="key">Space</span> to launch · <span class="key">↑</span> nudge</p>
+  <p><span class="key">Space</span> to start</p>
+  <p class="themes"></p>
+  <p class="dim"><span class="key">T</span> switches theme · <span class="key">?</span> all controls</p>
+</div></div>
+
+<div id="paused" class="screen"><div>
+  <h1>PAUSED</h1>
+  <p>Press <span class="key">Esc</span> to resume</p>
+  <p class="themes"></p>
+  <p class="leave">Press <span class="key">Q</span> to go back to Game Vibes</p>
+</div></div>
+
+<div id="over" class="screen"><div>
+  <h1 id="over-title">GAME OVER</h1>
+  <p id="over-detail"></p>
+  <p id="over-best" class="key"></p>
+  <p>Press <span class="key">Space</span> to play again</p>
+</div></div>
+
+<div id="help" class="screen"><div>
+  <h1>CONTROLS</h1>
+  <table>
+    <tr><td class="key">← / A</td><td>Left flipper (also slides lit lanes)</td></tr>
+    <tr><td class="key">→ / D</td><td>Right flipper</td></tr>
+    <tr><td class="key">Space</td><td>Hold and release to launch · start</td></tr>
+    <tr><td class="key">↑ / W</td><td>Nudge the table (too much tilts)</td></tr>
+    <tr><td class="dim">Top lanes</td><td class="dim">Light all three: multiplier up</td></tr>
+    <tr><td class="dim">Asteroids</td><td class="dim">Clear all four: bigger jackpot and a power-up</td></tr>
+    <tr><td class="dim">Saucer</td><td class="dim">Shoot it down: 1,000 and a power-up</td></tr>
+    <tr><td class="dim">Power-ups</td><td class="dim">Roll over a gem: multiball, double score, force field, zero-G, extra ball</td></tr>
+    <tr><td class="dim">Combos</td><td class="dim">Chain hits quickly for bonus points</td></tr>
+    <tr><td class="key">Esc / P</td><td>Pause, resume, back to all games</td></tr>
+    <tr><td class="key">T</td><td>Switch theme: Omarchy, Dusk, Meadow, Candy, Lagoon</td></tr>
+    <tr><td class="key">M</td><td>Sound on or off</td></tr>
+    <tr><td class="key">?</td><td>This help</td></tr>
+  </table>
+  <p class="dim">Press any key to close</p>
+</div></div>
+
+<script type="module">
+
+// =============================================================================
+// SETTINGS — change these.
+// NAME namespaces saved data. PALETTE is the desktop's theme, which Game Vibes hands the game
+// as it opens; the colours written here only stand in without one, so leave them and take
+// every colour in the game from PALETTE.
+// =============================================================================
+const NAME = 'star-pinball';
+const PALETTE = themed({
+  mode: 'dark',
+  background: '#1a1b26', foreground: '#a9b1d6', accent: '#7aa2f7', muted: '#414868',
+  red: '#f7768e', green: '#9ece6a', yellow: '#e0af68', blue: '#7aa2f7', magenta: '#ad8ee6', cyan: '#449dab', orange: '#eb927b',
+});
+const BEST_IS = 'higher';                 // 'lower' for times and move counts: then only a won round can set it
+const formatScore = value => Math.floor(value).toLocaleString();
+const KEY_REPEAT = false;                 // true: a held move key repeats, for cursors on boards and cards
+
+// =============================================================================
+// THE FRAME, PART ONE: what the game builds on. Keep it; change only ACTIONS, the camera,
+// the lights and the fog. The game may use: renderer, scene, camera, sun, fitCamera, saved,
+// FIXED_SEED, random, isHeld, wasPressed, pointer, wasClicked, pick, pickPlane, sound, noise,
+// score, best, state, shake, $. Names starting with _ are the frame's alone.
+// =============================================================================
+
+// omarchy-games-vibes-launch opens the game as index.html#palette=<the current theme as JSON>, and
+// `omarchy agent look page --theme` does the same for another theme. #seed=1 replays the same round.
+function launchParam(name) {
+  return new URLSearchParams(location.hash.slice(1)).get(name);
+}
+
+function themed(fallback) {
+  let current = {};
+  try { current = JSON.parse(launchParam('palette') ?? '{}'); } catch {}
+  const palette = { ...fallback };
+  for (const key of Object.keys(fallback)) {
+    const value = current[key];
+    if (key === 'mode' ? value === 'light' || value === 'dark' : /^#[0-9a-f]{6}$/i.test(value ?? '')) palette[key] = value;
+  }
+  return palette;
+}
+
+for (const [key, value] of Object.entries(PALETTE)) document.documentElement.style.setProperty(`--${key}`, value);
+
+// Saved data. Storage can fail or hold junk; the game must still run.
+const saved = {
+  get(key, fallback) { try { const v = JSON.parse(localStorage.getItem(`omarchy-game:${NAME}:${key}`)); return v ?? fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem(`omarchy-game:${NAME}:${key}`, JSON.stringify(value)); } catch {} },
+  remove(key) { try { localStorage.removeItem(`omarchy-game:${NAME}:${key}`); } catch {} },
+};
+
+// Seeded randomness, so #seed=1 plays the same round on every run.
+const FIXED_SEED = launchParam('seed') !== null;
+let _seed = Number(launchParam('seed') ?? Date.now()) >>> 0;
+function random() {
+  _seed = (_seed + 0x6d2b79f5) >>> 0;
+  let t = Math.imul(_seed ^ (_seed >>> 15), _seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+// Without WebGL nothing can draw, so say so in the window rather than show a title screen that never starts.
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+} catch (error) {
+  for (const screen of document.querySelectorAll('.screen, #hud')) screen.remove();
+  document.body.insertAdjacentHTML('beforeend', '<div class="screen show"><div><h1>NO 3D</h1><p>This game needs WebGL, and the browser could not start it on this computer.</p><p class="dim"></p></div></div>');
+  document.querySelector('.screen .dim').textContent = error.message;
+  throw error;
+}
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(PALETTE.background);
+scene.fog = new THREE.Fog(PALETTE.background, 30, 70);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 200);
+
+// Lit this way, a MeshStandardMaterial shows close to its PALETTE colour in dark and light themes alike.
+const _light = PALETTE.mode === 'light';
+scene.add(new THREE.HemisphereLight('#ffffff', PALETTE.background, _light ? 0.7 : 0.9));
+const sun = new THREE.DirectionalLight('#ffffff', _light ? 1.2 : 1.5);
+sun.position.set(6, 15, 8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 50 });
+scene.add(sun);
+
+// Aim the camera down at a width × depth area around target, tilted from the horizontal, and back it
+// off until all four corners of the area are inside the window with a margin. Call it from resized().
+function fitCamera(width, depth, { tilt = 0.9, target = [0, 0, 0], margin = 0.9 } = {}) {
+  const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => new THREE.Vector3(target[0] + x * width / 2, target[1], target[2] + z * depth / 2));
+  const place = distance => {
+    camera.position.set(target[0], target[1] + distance * Math.sin(tilt), target[2] + distance * Math.cos(tilt));
+    camera.lookAt(...target);
+    camera.updateMatrixWorld();
+  };
+  const fits = () => corners.every(corner => {
+    if (corner.clone().applyMatrix4(camera.matrixWorldInverse).z >= 0) return false;   // behind the camera
+    const p = corner.clone().project(camera);
+    return Math.abs(p.x) <= margin && Math.abs(p.y) <= margin;
+  });
+  let near = 0.5, far = 1000;
+  for (let i = 0; i < 40; i++) {
+    const distance = (near + far) / 2;
+    place(distance);
+    if (fits()) far = distance; else near = distance;
+  }
+  place(far);
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  if (typeof resized === 'function') resized();
+});
+
+// Keys. isHeld() is what is down now. wasPressed() is what went down since it was last asked: once per
+// frame for the screens, and once per simulation step inside update(), so a press is never lost or doubled.
+const ACTIONS = {
+  left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'],
+  action: ['Space', 'Enter'], pause: ['Escape', 'KeyP'], leave: ['KeyQ'], mute: ['KeyM'], help: ['Slash'],
+};
+const _held = new Set(), _pressed = new Set(), _stepPressed = new Set();
+let _inStep = false;
+const isHeld = action => ACTIONS[action].some(code => _held.has(code));
+const wasPressed = action => ACTIONS[action].some(code => (_inStep ? _stepPressed : _pressed).has(code));
+addEventListener('keydown', event => {
+  if (Object.values(ACTIONS).flat().includes(event.code)) event.preventDefault();
+  const moving = ['left', 'right', 'up', 'down'].some(action => ACTIONS[action].includes(event.code));
+  if (!event.repeat || (KEY_REPEAT && moving)) { _pressed.add(event.code); _stepPressed.add(event.code); }
+  _held.add(event.code);
+  _unlockSound();
+});
+addEventListener('keyup', event => _held.delete(event.code));
+addEventListener('blur', () => _held.clear());
+
+// The mouse, for games that want it. pointer.x/y run -1..1 across the window; wasClicked(button) works
+// like wasPressed (0 left, 1 middle, 2 right); pick(objects) is the nearest hit under the pointer, or null.
+const pointer = new THREE.Vector2(), _clicks = new Set(), _stepClicks = new Set(), _raycaster = new THREE.Raycaster();
+const wasClicked = (button = 0) => (_inStep ? _stepClicks : _clicks).has(button);
+renderer.domElement.addEventListener('pointermove', event => pointer.set(event.clientX / innerWidth * 2 - 1, -(event.clientY / innerHeight) * 2 + 1));
+renderer.domElement.addEventListener('pointerdown', event => { _clicks.add(event.button); _stepClicks.add(event.button); _unlockSound(); });
+renderer.domElement.addEventListener('contextmenu', event => event.preventDefault());
+document.addEventListener('mousedown', event => { if (event.target.closest('button')) event.preventDefault(); });  // a clicked button must not keep focus for Space
+function pick(objects) {
+  _raycaster.setFromCamera(pointer, camera);
+  return _raycaster.intersectObjects(objects, true)[0] ?? null;
+}
+function pickPlane(y = 0) {
+  _raycaster.setFromCamera(pointer, camera);
+  return _raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), new THREE.Vector3());
+}
+
+// Sound, synthesized so the game stays one file. Browsers allow it only after a key press or click.
+let _audio = null, _muted = saved.get('muted', false);
+function _unlockSound() {
+  try {
+    if (!_audio) {
+      _audio = new AudioContext();
+      // Everything runs through a compressor so hits stay loud and punchy without clipping.
+      _bus = _audio.createDynamicsCompressor();
+      _bus.threshold.value = -14; _bus.knee.value = 6; _bus.ratio.value = 6; _bus.attack.value = 0.002; _bus.release.value = 0.12;
+      const out = _audio.createGain(); out.gain.value = 1.5;
+      _bus.connect(out).connect(_audio.destination);
+    }
+    _audio.resume();
+  } catch {}
+}
+let _bus = null;
+function sound(freq = 440, seconds = 0.1, type = 'square', slideTo = freq, volume = 0.15) {
+  if (_muted || _audio?.state !== 'running') return;
+  const t = _audio.currentTime, osc = _audio.createOscillator(), gain = _audio.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(1, slideTo), t + seconds);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(volume, t + 0.003);   // snappy attack, no click
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+  osc.connect(gain).connect(_bus ?? _audio.destination);
+  osc.start(t);
+  osc.stop(t + seconds);
+}
+// Noise for knocks, thuds, explosions and mechanical clicks: lower `tone` sounds duller.
+function noise(seconds = 0.15, volume = 0.2, tone = 2000, type = 'lowpass') {
+  if (_muted || _audio?.state !== 'running') return;
+  const t = _audio.currentTime, buffer = _audio.createBuffer(1, Math.ceil(_audio.sampleRate * seconds), _audio.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  const source = _audio.createBufferSource(), filter = _audio.createBiquadFilter(), gain = _audio.createGain();
+  source.buffer = buffer;
+  filter.type = type;
+  filter.frequency.value = tone;
+  gain.gain.setValueAtTime(volume, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+  source.connect(filter).connect(gain).connect(_bus ?? _audio.destination);
+  source.start(t);
+}
+// A crisp impact: a bright high-passed tick on top of a fast-dropping sine thump.
+function punch(volume = 0.3, low = 160, tick = 5000) {
+  sound(low * 2.2, 0.12, 'sine', low * 0.45, volume);
+  noise(0.025, volume * 0.8, tick, 'highpass');
+}
+
+const $ = id => document.getElementById(id);
+let state = 'title', score = 0, best = saved.get('best', null), shake = 0;
+// Juice: shake is "trauma" (amplitude grows with its square), flashes light the whole screen, hitStop freezes play briefly.
+let flashAmt = 0, hitStop = 0, ballFlash = 0;
+function kick(amount) { shake = Math.min(1.2, Math.max(shake, amount)); }
+function flash(amount, color = 'foreground') {
+  if (amount > flashAmt) { flashAmt = amount; $('flash').style.background = PALETTE[color] ?? color; }
+}
+let _helpFrom = 'title';
+
+// =============================================================================
+// THE GAME — replace this whole section with your game, keeping its shape:
+//   build()            once, at load: meshes, materials, lights, anything reused
+//   reset()            before every round: put everything back to the start
+//   update(dt)         every fixed step while playing: input, movement, rules
+//   draw(dt, alpha)    optional, every frame in every state: animation and effects that change no rules
+//   resized()          optional, at load and when the window changes: fit the camera
+//   screenInput(code)  optional, keys on the title and end screens; return true to keep a key from starting
+//   score              what the HUD shows; set it as the game goes
+//   random()           use instead of Math.random(), so #seed=1 plays the same round every time
+//   endRound(won, { title, detail })   call when the round is lost (false) or won (true)
+// =============================================================================
+// ---- Table layout (physics lives on the x/z plane; +z is toward the player, gravity pulls +z) ----
+const R = 0.3, SUB = 4, MAX_SPEED = 42;
+const LANE_X = 6.1, REST_Z = 11.55;
+const TABLE = { minX: -5.7, maxX: 6.9, minZ: -13.4, maxZ: 12.3 };
+const ARC = { x: 0.6, z: -7, r: 6.1 };
+const segs = [], bumpers = [], targets = [], lanes = [], flippers = [];
+const HOLE = { x: 2.9, z: -0.4 };
+const LANE_Z = -10.85, LANE_XS = [-1.5, 0, 1.5];
+const C = name => new THREE.Color(PALETTE[name]);
+const mix = (a, b, t) => C(a).lerp(C(b), t);
+let DARK = PALETTE.mode === 'dark';        // changes with the theme
+
+function seg(ax, az, bx, bz, o = {}) {
+  segs.push({ ax, az, bx, bz, r: o.r ?? 0.1, e: o.e ?? 0.45, kind: o.kind ?? 'wall', side: o.side ?? 0, flash: 0, mesh: null });
+}
+seg(-5.5, -7, -5.5, 6);                        // left wall
+seg(-5.5, 6, -2.45, 8.85);                     // left inlane guide
+seg(5.5, 6, 2.45, 8.85);                       // right inlane guide
+seg(5.5, -4, 5.5, 12);                         // launch lane inner wall
+seg(6.7, -7, 6.7, 12.1);                       // outer right wall
+seg(5.4, 12.1, 6.8, 12.1);                     // lane floor
+for (let i = 0; i < 22; i++) {                 // the top arc
+  const a0 = Math.PI + Math.PI * i / 22, a1 = Math.PI + Math.PI * (i + 1) / 22;
+  seg(ARC.x + ARC.r * Math.cos(a0), ARC.z + ARC.r * Math.sin(a0), ARC.x + ARC.r * Math.cos(a1), ARC.z + ARC.r * Math.sin(a1), { e: 0.6 });
+}
+// Slingshots: a kicking face and the back wall closing each triangle onto its guide.
+// Each triangle stands clear of its guide, leaving an open inlane down to the flipper.
+for (const m of [1, -1]) {
+  seg(-3.95 * m, 4.6, -2.55 * m, 7.4, { kind: 'sling', side: m, r: 0.14 });
+  seg(-3.95 * m, 4.6, -3.95 * m, 6.1, { r: 0.1 });
+  seg(-3.95 * m, 6.1, -2.55 * m, 7.4, { r: 0.1 });
+}
+for (const x of [-2.25, -0.75, 0.75, 2.25]) seg(x, -11.5, x, -10.25, { r: 0.12, kind: 'post' });
+seg(3.9, -9.6, 5.2, -7.9, { r: 0.12, e: 0.6 });
+seg(5.5, -4, 6.7, -5.3, { r: 0.06, e: 0.5, kind: 'gate' });  // one-way gate: out of the lane, never back in  // little deflector beside the lane exit
+
+for (const [x, z] of [[-1.3, -6.7], [1.5, -6.7], [0.1, -4.4]]) bumpers.push({ x, z, r: 0.68, flash: 0, cool: 0 });
+for (const [x, z] of [[-2.7, 0.2], [-0.2, -1.3]]) bumpers.push({ x, z, r: 0.42, flash: 0, cool: 0 });   // little moons
+for (let i = 0; i < 4; i++) targets.push({ x: -5.05, z: -3.3 + i * 1.05, r: 0.36, down: false, y: 0 });
+for (const x of LANE_XS) lanes.push({ x, lit: false, inside: false });
+flippers.push({ px: -2.3, pz: 9.0, rest: 0.52, up: -0.5, ang: 0.52, omega: 0, len: 2.0, action: 'left' });
+flippers.push({ px: 2.3, pz: 9.0, rest: Math.PI - 0.52, up: Math.PI + 0.5, ang: Math.PI - 0.52, omega: 0, len: 2.0, action: 'right' });
+
+const _tmp = new THREE.Vector3();
+// ---- Round state ----
+// `ball` is whichever ball the physics is working on; mainBall is the one the plunger serves, extras come from multiball.
+const mainBall = { x: LANE_X, z: REST_Z, vx: 0, vz: 0, captured: 0, holeCool: 0, launched: false, still: 0 };
+let ball = mainBall;
+const extras = [];
+const POWERS = {
+  multi:  { name: 'MULTIBALL', col: 'magenta', tag: '' },
+  nova:   { name: 'SUPERNOVA · DOUBLE SCORE', col: 'red', time: 15, tag: '2× SCORE' },
+  shield: { name: 'FORCE FIELD', col: 'green', time: 14, tag: 'FIELD' },
+  warp:   { name: 'ZERO-G', col: 'cyan', time: 12, tag: 'ZERO-G' },
+  extra:  { name: 'EXTRA BALL', col: 'yellow', tag: '' },
+};
+const SPOTS = [[-3.2, -2], [1.4, -2.6], [-1.5, 3.6], [2.6, 3.8], [0, -8.9], [-3.4, -8], [3.4, -6]];
+const SHIELD_Z = 11.8;
+const pickups = [0, 1, 2].map(() => ({ active: false, x: 0, z: 0, type: 'nova', life: 0, age: 0 }));
+const fx = { nova: 0, shield: 0, warp: 0 };
+const ufo = { x: 0, z: 2.7, vx: 0, t: 0, down: 0, flash: 0 };
+let powerTimer, combo, comboTimer;
+const scoreMult = () => mult * (fx.nova > 0 ? 2 : 1);
+let rimMat, saveLight, shootingStar, starTimer = 1.5, starVel = 0, trailCol = '', scorePop = 0, lastScore = 0, camOff = 0;
+const camBase = new THREE.Vector3(), camTarget = new THREE.Vector3(), popEls = [], chips = {};
+let popIndex = 0;
+function popup(text, x, z, color) {
+  const el = popEls[popIndex++ % popEls.length];
+  if (!el) return;
+  _tmp.set(x, 0.7, z).project(camera);
+  el.textContent = text;
+  el.style.color = `var(--${color ?? 'foreground'})`;
+  el.style.left = `${(_tmp.x + 1) / 2 * innerWidth}px`;
+  el.style.top = `${(1 - _tmp.y) / 2 * innerHeight}px`;
+  el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+}
+let ufoMesh, ufoDome, shieldMesh, extraMeshes = [], pickupMeshes = [], gemMats = {};
+let balls, mult, level, gravity, jackpot, ballSave, charge, needRelease, nudgeCool, nudges, tilted, targetReset, msgTimer;
+
+// ---- Scene objects ----
+let composer = null, ballMesh, ballLight, trail = [], trailPos = [], plunger, holeDisk, holeSwirl, holeRing;
+let flipperPivots = [], bumperMeshes = [], targetMeshes = [], laneLights = [], stars, planet, planetRing;
+let particles, pData = [], pIndex = 0;
+let twinkle, iceWorld, iceMoon, belt, holeGas, tubeMat, bulbMesh, lampMesh, waveIndex = 0;
+const bulbs = [], lamps = [], waves = [];
+const P_COUNT = 500;
+
+function canvasTexture(w, h, paint) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  paint(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+const css = (color, alpha = 1) => '#' + color.getHexString() + Math.round(alpha * 255).toString(16).padStart(2, '0');
+function glowTexture() {
+  return canvasTexture(128, 128, (g, w) => {
+    const grad = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.35, 'rgba(255,255,255,0.35)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad; g.fillRect(0, 0, w, w);
+  });
+}
+
+// The looks, swapped live with T: the same five as Iso Bastion. The first is whatever the desktop handed the game.
+const THEMES = [
+  { name: 'OMARCHY', ...PALETTE },
+  { name: 'DUSK', mode: 'dark', background: '#1d1430', foreground: '#f6e3d3', accent: '#ff9e64', muted: '#54406e',
+    red: '#ff5d7a', green: '#4fb286', yellow: '#ffd166', blue: '#6fa8ff', magenta: '#d98cff', cyan: '#5fd9e8', orange: '#ff8a4c' },
+  { name: 'MEADOW', mode: 'light', background: '#eef2df', foreground: '#34443a', accent: '#2f8f7a', muted: '#b7c3a4',
+    red: '#d8504d', green: '#6aa84f', yellow: '#d9a23a', blue: '#3b7dc4', magenta: '#a35cc2', cyan: '#2a9fb3', orange: '#e0763a' },
+  { name: 'CANDY', mode: 'light', background: '#fff0f6', foreground: '#5b3a5e', accent: '#ff6fa5', muted: '#e8c6d8',
+    red: '#ff5c7a', green: '#6fd3a0', yellow: '#ffbf3f', blue: '#62a8ff', magenta: '#c77dff', cyan: '#45cbe0', orange: '#ff9455' },
+  { name: 'LAGOON', mode: 'dark', background: '#071e26', foreground: '#d9f4ef', accent: '#3fe0c5', muted: '#2c5360',
+    red: '#ff6b6b', green: '#7bdc8a', yellow: '#ffe08a', blue: '#5aa9ff', magenta: '#e58cff', cyan: '#59e3ff', orange: '#ffa45c' },
+];
+let themeIx = 0, bloom = null;
+
+// Everything coloured is made through mk(), liveTexture() or paint(), so a theme swap can run them all again.
+const painters = [];
+const paint = fn => { painters.push(fn); fn(); };
+function mk(Type, params) {
+  const material = new Type(params());
+  painters.push(() => material.setValues(params()));
+  return material;
+}
+function liveTexture(w, h, fn) {
+  const t = canvasTexture(w, h, () => {}), g = t.image.getContext('2d');
+  paint(() => { g.globalAlpha = 1; g.clearRect(0, 0, w, h); fn(g, w, h); t.needsUpdate = true; });
+  return t;
+}
+
+function applyTheme(i) {
+  themeIx = i;
+  const { name, ...colors } = THEMES[i];
+  Object.assign(PALETTE, colors);
+  for (const [key, value] of Object.entries(colors)) document.documentElement.style.setProperty(`--${key}`, value);
+  DARK = PALETTE.mode === 'dark';
+  composer = DARK ? bloom : null;
+  const hemi = scene.children.find(o => o.isHemisphereLight);
+  hemi.intensity = DARK ? 0.7 : 0.75;
+  hemi.groundColor.set(PALETTE.background);
+  sun.intensity = DARK ? 1.5 : 1.6;
+  for (const fn of painters) fn();
+  trailCol = '';                                            // the comet's tail is recoloured on the next frame
+  document.querySelectorAll('.th').forEach(b => b.classList.toggle('on', Number(b.dataset.theme) === i));
+  $('btn-theme').textContent = `${name} THEME [T]`;
+}
+
+function nextTheme(i = (themeIx + 1) % THEMES.length) {
+  applyTheme(i);
+  if (!FIXED_SEED) saved.set('theme', themeIx);
+  if (state === 'playing') message(`${THEMES[themeIx].name} THEME`, 1.2);
+}
+
+// A flat five-pointed star.
+function starShape(r) {
+  const pts = Array.from({ length: 10 }, (_, i) => { const a = Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * 0.45 : r; return new THREE.Vector2(Math.cos(a) * q, Math.sin(a) * q); });
+  return new THREE.ShapeGeometry(new THREE.Shape(pts));
+}
+
+// A planet's surface from three palette colours: storm bands, or continents and ice caps.
+function planetTexture(a, b, c, banded) {
+  return liveTexture(512, 256, (g, w, h) => {
+    const img = g.createImageData(w, h), [ca, cb, cc] = [a, b, typeof c === 'function' ? c() : c].map(n => new THREE.Color().setStyle(PALETTE[n], THREE.LinearSRGBColorSpace)), col = new THREE.Color();
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const u = x / w * Math.PI * 2, v = y / h;
+      const wob = Math.sin(u * 3 + v * 20) * 0.5 + Math.sin(u * 7 - v * 34) * 0.3 + Math.sin(u * 13 + v * 55) * 0.2;
+      const n = banded ? 0.5 + 0.5 * Math.sin(v * 34 + wob * 0.9 + Math.sin(v * 11) * 2) : 0.5 + 0.5 * Math.sin(Math.sin(u * 2 + v * 7) * 1.9 + Math.sin(u * 3 - v * 13 + 1) * 1.3 + Math.sin(u * 5 + v * 21) * 0.6 + wob * 0.3);
+      col.copy(ca).lerp(cb, n * 0.75);
+      const m = banded ? Math.max(0, Math.sin(v * 13 + 1 + wob * 0.3)) * 0.45 : THREE.MathUtils.smoothstep(Math.abs(v - 0.5) + wob * 0.03, 0.33, 0.4) * 0.8 + (n > 0.8 ? 0.25 : 0);
+      col.lerp(cc, Math.min(1, m)).multiplyScalar(0.82 + 0.18 * n);
+      const o = (y * w + x) * 4;
+      img.data[o] = col.r * 255; img.data[o + 1] = col.g * 255; img.data[o + 2] = col.b * 255; img.data[o + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+  });
+}
+
+function shockwave(x, z, color, size) {
+  const m = waves[waveIndex++ % waves.length];
+  m.position.set(x, 0.05, z); m.material.color.copy(C(color)); m.userData.life = 1; m.userData.size = size;
+}
+
+function build() {
+  scene.fog = null;
+  camera.far = 400; camera.updateProjectionMatrix();
+  const glow = glowTexture();
+  const blend = () => DARK ? THREE.AdditiveBlending : THREE.NormalBlending;
+  const Std = THREE.MeshStandardMaterial, Basic = THREE.MeshBasicMaterial;
+  // A soft pool of light: a sprite in space, or a decal lying on the table.
+  const haze = (col, opacity) => mk(THREE.SpriteMaterial, () => ({ map: glow, color: C(col), transparent: true, opacity: opacity * (DARK ? 1 : 0.8), depthWrite: false, blending: blend() }));
+
+  // --- Deep space around the table ---
+  scene.background = liveTexture(64, 512, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, css(mix('background', 'magenta', DARK ? 0.16 : 0.2)));
+    grad.addColorStop(0.45, css(C('background')));
+    grad.addColorStop(1, css(mix('background', 'blue', DARK ? 0.18 : 0.26)));
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+  });
+  // What the chrome reflects: a dim room with a few coloured softboxes, redrawn for each theme.
+  const envTex = liveTexture(256, 128, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, css(mix('foreground', 'accent', 0.3))); grad.addColorStop(0.5, css(mix('background', 'muted', 0.6))); grad.addColorStop(1, css(C('background')));
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    for (const [x, col] of [[10, 'foreground'], [74, 'magenta'], [138, 'foreground'], [202, 'cyan']]) { g.fillStyle = css(C(col).lerp(new THREE.Color('#ffffff'), 0.5)); g.fillRect(x, 18, 30, 26); }
+  });
+  envTex.mapping = THREE.EquirectangularReflectionMapping;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  let envTarget = null;
+  paint(() => { envTarget?.dispose(); envTarget = pmrem.fromEquirectangular(envTex); scene.environment = envTarget.texture; scene.environmentIntensity = 0.45; });
+
+  // Two layers of stars: fine dust, and a few big ones that twinkle.
+  stars = new THREE.Group(); scene.add(stars);
+  for (const [count, size, layer] of [[1700, 0.9, 0], [160, 2.6, 1]]) {
+    const sp = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const v = new THREE.Vector3(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1).normalize().multiplyScalar(90 + Math.random() * 120);
+      sp.set([v.x, v.y - 30, v.z], i * 3);
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+    const mat = mk(THREE.PointsMaterial, () => ({ color: layer ? mix('accent', 'foreground', 0.5) : C('foreground'), size, map: glow, transparent: true, opacity: DARK ? 1 : 0.45, depthWrite: false, blending: blend() }));
+    stars.add(new THREE.Points(sg, mat));
+    if (layer) twinkle = mat;
+  }
+  for (const [col, x, y, z, s, o] of [['magenta', -75, -60, -70, 130, 0.3], ['blue', 75, -70, -60, 140, 0.34], ['cyan', 25, -60, -110, 110, 0.2], ['orange', -40, -90, 0, 90, 0.16], ['magenta', 62, -90, 10, 90, 0.2]]) {
+    const neb = new THREE.Sprite(haze(col, o));
+    neb.position.set(x, y, z); neb.scale.set(s, s * 0.7, 1);
+    scene.add(neb);
+  }
+
+  // A ringed giant on the left, an icy world with its own moon on the right.
+  planet = new THREE.Mesh(new THREE.SphereGeometry(9, 64, 40), mk(Std, () => ({ roughness: 0.9, emissive: C('orange'), emissiveIntensity: DARK ? 0.06 : 0 })));
+  planet.material.map = planetTexture('orange', 'yellow', 'red', true);
+  planet.position.set(-19, -10, -4); planet.scale.setScalar(0.55); planet.rotation.z = 0.35;
+  scene.add(planet);
+  const ringTex = liveTexture(512, 4, (g, w) => {
+    for (let x = 0; x < w; x++) {
+      const gap = Math.abs(x / w - 0.62) < 0.025 ? 0.05 : 1, edge = Math.min(1, x / 30, (w - x) / 60);
+      g.globalAlpha = gap * edge * (0.25 + 0.6 * Math.abs(Math.sin(x * 0.07) * Math.sin(x * 0.017 + 1)));
+      g.fillStyle = css(mix('yellow', x % 90 < 45 ? 'foreground' : 'orange', 0.4)); g.fillRect(x, 0, 1, 4);
+    }
+  });
+  const ringGeo = new THREE.RingGeometry(11, 17, 128, 1);
+  const pos = ringGeo.attributes.position, uv = ringGeo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, (Math.hypot(pos.getX(i), pos.getY(i)) - 11) / 6, 0.5);
+  planetRing = new THREE.Mesh(ringGeo, new Basic({ map: ringTex, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+  planetRing.rotation.set(-1.25, 0.2, 0.35);
+  planet.add(planetRing);
+  iceWorld = new THREE.Mesh(new THREE.SphereGeometry(3.3, 48, 32), mk(Std, () => ({ roughness: 0.7, emissive: C('blue'), emissiveIntensity: DARK ? 0.1 : 0 })));
+  iceWorld.material.map = planetTexture('blue', 'cyan', () => DARK ? 'foreground' : 'background', false);
+  iceWorld.position.set(20.5, -11, -5); iceWorld.rotation.z = -0.3;
+  iceMoon = new THREE.Mesh(new THREE.SphereGeometry(0.75, 24, 16), mk(Std, () => ({ color: mix('muted', 'foreground', 0.45), roughness: 1 })));
+  scene.add(iceWorld, iceMoon);
+  for (const [p, col, s] of [[planet, 'orange', 17], [iceWorld, 'cyan', 12]]) {
+    const air = new THREE.Sprite(haze(col, 0.5)); air.position.copy(p.position); air.scale.set(s, s, 1); scene.add(air);
+  }
+
+  // A slow belt of asteroids passing underneath the table.
+  belt = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 0), mk(Std, () => ({ color: mix('muted', 'orange', 0.3), roughness: 1, flatShading: true })), 150);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < 150; i++) {
+    const a = Math.random() * Math.PI * 2, r = 17 + Math.random() * 13;
+    dummy.position.set(Math.cos(a) * r, (Math.random() - 0.5) * 3, Math.sin(a) * r);
+    dummy.rotation.set(Math.random() * 6, Math.random() * 6, 0);
+    dummy.scale.set(0.3 + Math.random() * 0.9, 0.3 + Math.random() * 0.6, 0.3 + Math.random() * 0.8);
+    dummy.updateMatrix(); belt.setMatrixAt(i, dummy.matrix);
+  }
+  belt.position.set(0.6, -15, -1); belt.rotation.z = 0.12; belt.frustumCulled = false;
+  scene.add(belt);
+
+  // --- The table: a printed galaxy playfield ---
+  const W = TABLE.maxX - TABLE.minX, H = TABLE.maxZ - TABLE.minZ, CX = (TABLE.maxX + TABLE.minX) / 2, CZ = (TABLE.maxZ + TABLE.minZ) / 2;
+  const bumperCols = ['red', 'green', 'blue', 'cyan', 'magenta'];
+  const specks = Array.from({ length: 900 }, () => [Math.random(), Math.random(), Math.random() * 0.8, Math.random() < 0.08 ? 4 : 2]);
+  const arms = Array.from({ length: 1500 }, (_, i) => {   // a two-armed spiral galaxy, as offsets from its middle
+    const t = Math.random(), a = t * 7 + (i % 2) * Math.PI + (Math.random() - 0.5) * 0.7, r = 0.15 + t * 3.1 + (Math.random() - 0.5) * 0.4;
+    return [Math.cos(a) * r, Math.sin(a) * r * 0.8, 1 - t, Math.random()];
+  });
+  const fieldTex = liveTexture(1024, 2048, (g, w, h) => {
+    const X = x => (x - TABLE.minX) / W * w, Y = z => (z - TABLE.minZ) / H * h, k = w / W;
+    const poly = pts => { g.beginPath(); pts.forEach(([x, z], i) => i ? g.lineTo(X(x), Y(z)) : g.moveTo(X(x), Y(z))); g.closePath(); };
+    const disc = (x, z, r) => { g.beginPath(); g.arc(X(x), Y(z), r * k, 0, Math.PI * 2); };
+    const base = g.createLinearGradient(0, 0, 0, h), s = DARK ? 1 : 0.8;
+    base.addColorStop(0, css(mix('background', 'magenta', 0.3 * s))); base.addColorStop(0.45, css(mix('background', 'blue', 0.26 * s))); base.addColorStop(1, css(mix('background', 'cyan', 0.2 * s)));
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    // rays bursting up from between the flippers
+    g.fillStyle = css(C('accent'));
+    for (let i = 0; i < 17; i++) {
+      const a = Math.PI + (i + 0.25) * Math.PI / 17, b = a + Math.PI / 34;
+      g.globalAlpha = 0.09; poly([[0, 9.6], [Math.cos(a) * 30, 9.6 + Math.sin(a) * 30], [Math.cos(b) * 30, 9.6 + Math.sin(b) * 30]]); g.fill();
+    }
+    g.globalAlpha = 1;
+    const blob = (x, z, rad, col, alpha) => {
+      const gr = g.createRadialGradient(X(x), Y(z), 0, X(x), Y(z), rad * k);
+      gr.addColorStop(0, css(C(col), alpha)); gr.addColorStop(1, css(C(col), 0));
+      g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    };
+    blob(-2.5, -8, 6, 'magenta', 0.45); blob(4, -3, 5, 'blue', 0.4); blob(-0.4, 2.4, 4, 'accent', 0.45); blob(-4, 5, 4, 'cyan', 0.3); blob(3, 7, 5, 'magenta', 0.25); blob(HOLE.x, HOLE.z, 2.8, 'orange', 0.55);
+    // Soft spiral arms behind the individual stars.
+    g.save();
+    g.translate(X(-0.4), Y(2.4));
+    g.scale(k, 0.8 * h / H);
+    g.lineCap = 'round';
+    for (const side of [1, -1]) {
+      for (let j = 0; j < 90; j++) {
+        const t = j / 90, a = t * 7, r = side * (0.15 + t * 3.1);
+        const x = Math.cos(a) * r, y = Math.sin(a) * r;
+        const mist = g.createRadialGradient(x, y, 0, x, y, 0.65);
+        const tint = mix('cyan', 'magenta', t);
+        mist.addColorStop(0, css(tint, (1 - t) * 0.13));
+        mist.addColorStop(1, css(tint, 0));
+        g.fillStyle = mist;
+        g.fillRect(x - 0.65, y - 0.65, 1.3, 1.3);
+      }
+    }
+    g.restore();
+    blob(-0.4, 2.4, 1.1, 'foreground', 0.45);
+    const sparkle = (x, z, r) => {
+      g.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4, d = i % 2 ? r * 0.21 : r;
+        g.lineTo(X(x + Math.cos(a) * d * 0.75), Y(z + Math.sin(a) * d));
+      }
+      g.closePath(); g.fill();
+    };
+    for (const [x,z,r] of [[-0.4,2.4,0.44],[-2.6,1.7,0.19],[1.85,3.1,0.23],[0.65,0.6,0.15],[-1.55,4.4,0.16]]) {
+      blob(x,z,r * 2,'accent',0.5);
+      g.fillStyle = PALETTE.foreground;
+      sparkle(x,z,r);
+    }
+    for (const [u, v, a, size] of specks) { g.globalAlpha = a; g.fillStyle = PALETTE.foreground; g.fillRect(u * w, v * h, size, size); }
+    for (const [x, z, near, pick] of arms) {
+      g.globalAlpha = 0.25 + near * 0.6;
+      g.fillStyle = PALETTE[pick < 0.4 ? 'foreground' : pick < 0.7 ? 'accent' : 'magenta'];
+      disc(-0.4 + x, 2.4 + z, 0.02 + pick * 0.03); g.fill();
+    }
+    // orbits, and a landing pad under every bumper
+    g.strokeStyle = PALETTE.foreground; g.lineWidth = 3;
+    for (const [r, a, dash] of [[2.3, 0.5, []], [2.5, 0.25, [8, 12]], [3.7, 0.4, [22, 14]]]) { g.globalAlpha = a; g.setLineDash(dash); disc(0.1, -5.9, r); g.stroke(); }
+    g.setLineDash([]);
+    bumpers.forEach((b, i) => {
+      const col = PALETTE[bumperCols[i]];
+      g.fillStyle = col; g.globalAlpha = 0.18; disc(b.x, b.z, b.r * 1.75); g.fill();
+      g.strokeStyle = col; g.save();
+      g.translate(X(b.x), Y(b.z));
+      const radius = b.r * k;
+      g.fillStyle = PALETTE.foreground;
+      for (let tick = 0; tick < 36; tick++) {
+        const major = tick % 9 === 0;
+        g.globalAlpha = major ? 0.95 : 0.52;
+        g.fillRect(1.43 * radius, major ? -3 : -1.5, radius * (major ? 0.32 : 0.16), major ? 6 : 3);
+        g.rotate(Math.PI / 18);
+      }
+      g.restore();
+      g.lineWidth = 3; g.globalAlpha = 0.9; disc(b.x, b.z, b.r * 1.75); g.stroke();
+    });
+    // the launch lane, and everything outside the walls, sit a shade back
+    const back = css(DARK ? mix('background', 'muted', 0.12) : mix('muted', 'background', 0.35));
+    g.fillStyle = back; g.globalAlpha = 0.65; poly([[5.5, -4], [6.7, -5.3], [6.9, 12.3], [5.5, 12.3]]); g.fill();
+    g.globalAlpha = 1; g.beginPath(); g.rect(0, 0, w, Y(ARC.z)); g.moveTo(X(ARC.x + ARC.r), Y(ARC.z)); g.ellipse(X(ARC.x), Y(ARC.z), ARC.r * k, ARC.r * h / H, 0, 0, Math.PI, true); g.closePath(); g.fill('evenodd');
+    for (const m of [1, -1]) {
+      const apron = [[-5.7 * m, 6.1], [-2.5 * m, 9.15], [-1.9 * m, 12.3], [-5.7 * m, 12.3]].map(([x, z]) => [Math.min(x, 5.45), z]);
+      g.save(); poly(apron); g.fillStyle = back; g.globalAlpha = 1; g.fill(); g.clip();
+      g.strokeStyle = PALETTE.accent; g.globalAlpha = 0.18; g.lineWidth = 6;
+      for (let i = 1; i < 7; i++) { g.beginPath(); g.moveTo(X(-5.7 * m), Y(6.1 + i * 0.85)); g.lineTo(X(-1.5 * m), Y(10.1 + i * 0.85)); g.stroke(); }
+      g.globalAlpha = 1;
+      g.fillStyle = back; disc(4.2*m, 10, 0.88); g.fill();
+      g.strokeStyle = PALETTE.accent; g.lineWidth = 3;
+      disc(4.2*m, 10, 0.8); g.stroke();
+      g.fillStyle = PALETTE.yellow; sparkle(4.2*m, 10, 0.66);
+      g.fillStyle = PALETTE.accent;
+      for (const dx of [-1,1]) sparkle(4.2*m + dx, 10, 0.2);
+      g.restore();
+    }
+    // chevrons up the shots and the launch lane
+    g.fillStyle = PALETTE.accent;
+    for (const [x, z0, n, size] of [[-4.5, 2.6, 3, 1], [4.4, 3.4, 3, 1], [6.1, 8.5, 9, 0.8]]) for (let i = 0; i < n; i++) {
+      const u = X(x), v = Y(z0 - i * 1.05), q = size * 1.5;
+      g.globalAlpha = 0.45 + 0.4 * i / n;
+      g.beginPath(); g.moveTo(u, v - 18 * q); g.lineTo(u + 24 * q, v + 8 * q); g.lineTo(u + 24 * q, v + 18 * q); g.lineTo(u, v - 6 * q); g.lineTo(u - 24 * q, v + 18 * q); g.lineTo(u - 24 * q, v + 8 * q); g.closePath(); g.fill();
+    }
+    g.textAlign = 'center'; g.globalAlpha = 0.95; g.fillStyle = PALETTE.yellow;
+    g.font = 'bold 34px ui-monospace, monospace'; g.fillText('JACKPOT', X(HOLE.x), Y(HOLE.z + 2.3));
+    g.globalAlpha = 1;
+  });
+  const field = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new Std({ map: fieldTex, roughness: 0.5, metalness: 0.05, envMapIntensity: 0.4 }));
+  field.rotation.x = -Math.PI / 2;
+  field.position.set(CX, 0, CZ);
+  field.receiveShadow = true;
+  scene.add(field);
+  const cabinetMat = mk(Std, () => ({ color: mix('muted', 'background', 0.35), roughness: 0.35, metalness: 0.6 }));
+  const cabinet = new THREE.Mesh(new THREE.BoxGeometry(W + 1.4, 2.2, H + 1.4), cabinetMat);
+  cabinet.position.set(CX, -1.11, CZ);
+  scene.add(cabinet);
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(38, 48), mk(Basic, () => ({ map: glow, color: C('accent'), transparent: true, opacity: 0.35, depthWrite: false, blending: blend() })));
+  under.rotation.x = -Math.PI / 2; under.position.set(CX, -5, CZ); scene.add(under);      // the table's glow on the dust below it
+  rimMat = mk(Std, () => ({ color: C('accent'), emissive: C('accent'), emissiveIntensity: DARK ? 0.9 : 0.2 }));
+  for (const [w, d, x, z] of [[W + 0.3, 0.1, CX, TABLE.minZ - 0.1], [W + 0.3, 0.1, CX, TABLE.maxZ + 0.1], [0.1, H + 0.3, TABLE.minX - 0.1, CZ], [0.1, H + 0.3, TABLE.maxX + 0.1, CZ]]) {
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(w, 0.1, d), rimMat);
+    rim.position.set(x, 0.04, z); scene.add(rim);
+  }
+
+  // --- The lit marquee at the head of the table ---
+  const signTex = liveTexture(1024, 256, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, css(mix('background', 'magenta', 0.55))); grad.addColorStop(0.5, css(mix('background', 'accent', 0.3))); grad.addColorStop(1, css(mix('background', 'blue', 0.6)));
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    g.fillStyle = PALETTE.foreground;
+    for (const [u, v, a, s] of specks.slice(0, 220)) { g.globalAlpha = a; g.fillRect(u * w, v * h, s, s); }
+    g.globalAlpha = 0.9; g.strokeStyle = PALETTE.yellow; g.lineWidth = 8;
+    g.beginPath(); g.ellipse(w / 2, h / 2, w * 0.46, h * 0.36, -0.06, 0, Math.PI * 2); g.stroke();
+    g.globalAlpha = 1; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 118px ui-monospace, "JetBrainsMono Nerd Font", monospace';
+    g.lineJoin = 'round'; g.lineWidth = 26; g.strokeStyle = css(C('background')); g.strokeText('STAR PINBALL', w / 2, h / 2 + 6, w * 0.88);
+    const ink = g.createLinearGradient(0, h * 0.25, 0, h * 0.75); ink.addColorStop(0, PALETTE.yellow); ink.addColorStop(1, PALETTE.orange);
+    g.fillStyle = ink; g.fillText('STAR PINBALL', w / 2, h / 2 + 6, w * 0.88);
+  });
+  const sign = new THREE.Group();
+  const signBox = new THREE.Mesh(new THREE.BoxGeometry(W + 1.4, 3.5, 0.8), cabinetMat); signBox.position.set(0, 1.75, -0.42);
+  const signFace = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.9, 3.1), new Basic({ map: signTex })); signFace.position.set(0, 1.75, 0);
+  sign.add(signBox, signFace);
+  sign.position.set(CX, 0, TABLE.minZ - 0.75); sign.rotation.x = -0.55;
+  scene.add(sign);
+
+  // --- Bulbs around the cabinet, and lamps set into the playfield ---
+  const addLamp = (list, x, z, col, on) => list.push({ x, z, col, on, v: 0 });
+  const edge = (x, z) => { const i = bulbs.length; addLamp(bulbs, x, z, i % 2 ? 'yellow' : 'accent', () => ((i - _time * 9) % 6 + 6) % 6 < 2 || flashAmt > 0.2); };
+  for (let i = 0; i <= 24; i++) edge(TABLE.maxX + 0.42, TABLE.minZ + H * i / 24);
+  for (let i = 1; i < 13; i++) edge(TABLE.maxX + 0.42 - (W + 0.84) * i / 13, TABLE.maxZ + 0.42);
+  for (let i = 24; i >= 0; i--) edge(TABLE.minX - 0.42, TABLE.minZ + H * i / 24);
+  for (let i = 0; i < 12; i++) {                            // around the black hole
+    const a = i / 12 * Math.PI * 2;
+    addLamp(lamps, HOLE.x + Math.cos(a) * 1.42, HOLE.z + Math.sin(a) * 1.42, 'orange', () => ball.captured > 0 ? Math.sin(_time * 40 + i) > 0 : ((i - _time * 7) % 6 + 6) % 6 < 2);
+  }
+  targets.forEach((t, i) => addLamp(lamps, t.x + 0.75, t.z, 'orange', () => t.down || Math.sin(_time * 5 - i) > 0.75));
+  for (let i = 0; i < 5; i++) addLamp(lamps, -1.4 + i * 0.7, 7 - Math.sin(i / 4 * Math.PI) * 0.45, 'yellow', () => state === 'playing' ? i < mult : (_time * 4 | 0) % 5 === i);   // the multiplier, one lamp a step
+  lanes.forEach((l, i) => addLamp(lamps, l.x, LANE_Z + 1.35, 'yellow', () => l.lit === true || Math.sin(_time * 6 - i) > 0.8));
+  for (const m of [1, -1]) for (let i = 0; i < 3; i++) addLamp(lamps, -4.72 * m, 4.6 + i * 0.6, 'cyan', () => (_time * 5 | 0) % 4 === i);
+  bulbMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.15, 12, 8), new Basic(), bulbs.length);
+  lampMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.17, 0.19, 0.03, 20), new Basic(), lamps.length);
+  dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1);
+  for (const [mesh, list, y] of [[bulbMesh, bulbs, 0.06], [lampMesh, lamps, 0.015]]) {
+    list.forEach((l, i) => { dummy.position.set(l.x, y, l.z); dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix); mesh.setColorAt(i, C(l.col)); });
+    mesh.frustumCulled = false; scene.add(mesh);
+  }
+  paint(() => { for (const l of [...bulbs, ...lamps]) { l.lo = mix(l.col, 'background', DARK ? 0.72 : 0.6); l.hi = C(l.col).multiplyScalar(DARK ? 1.7 : 1); } });
+
+  // --- Walls: steel rails with a neon tube along the top ---
+  const wallMat = mk(Std, () => ({ color: mix('foreground', 'muted', 0.35), emissive: C('cyan'), emissiveIntensity: DARK ? 0.1 : 0, roughness: 0.22, metalness: 0.75 }));
+  tubeMat = mk(Std, () => ({ color: C('cyan'), emissive: C('cyan'), emissiveIntensity: DARK ? 0.9 : 0.25, roughness: 0.4 }));
+  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(1, 1, 1, 20);
+  for (const s of segs) {
+    const len = Math.hypot(s.bx - s.ax, s.bz - s.az), sling = s.kind === 'sling', h = sling ? 0.45 : 0.5;
+    const mat = sling ? mk(Std, () => ({ color: C('magenta'), emissive: C('magenta'), emissiveIntensity: DARK ? 0.6 : 0.15, roughness: 0.3 })) : wallMat;
+    const m = new THREE.Mesh(box, mat);
+    m.scale.set(len, s.kind === 'gate' ? 0.12 : h, s.r * 2);
+    m.position.set((s.ax + s.bx) / 2, h / 2, (s.az + s.bz) / 2);
+    m.rotation.y = -Math.atan2(s.bz - s.az, s.bx - s.ax);
+    m.castShadow = true;
+    scene.add(m);
+    s.mesh = m;
+    for (const [x, z] of [[s.ax, s.az], [s.bx, s.bz]]) {
+      const cap = new THREE.Mesh(cyl, mat);
+      cap.scale.set(s.r, h, s.r); cap.position.set(x, h / 2, z); scene.add(cap);
+    }
+    if (!sling && s.kind !== 'gate') {
+      const tube = new THREE.Mesh(box, tubeMat);
+      tube.scale.set(len + 0.04, 0.05, 0.08); tube.position.set(m.position.x, h + 0.02, m.position.z); tube.rotation.y = m.rotation.y;
+      scene.add(tube);
+    }
+  }
+  // coloured plastics over the slingshots, each with a star
+  const plasticMat = mk(Std, () => ({ color: mix('magenta', 'background', 0.35), emissive: C('magenta'), emissiveIntensity: DARK ? 0.18 : 0.05, roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.88 }));
+  const goldMat = mk(Std, () => ({ color: C('yellow'), emissive: C('yellow'), emissiveIntensity: DARK ? 0.6 : 0.15, side: THREE.DoubleSide }));
+  for (const m of [1, -1]) {
+    const tri = new THREE.Shape([[-3.95, 4.6], [-2.55, 7.4], [-3.95, 6.1]].map(([x, z]) => new THREE.Vector2(x * m, z)));
+    const plastic = new THREE.Mesh(new THREE.ExtrudeGeometry(tri, { depth: 0.06, bevelEnabled: false }), plasticMat);
+    plastic.rotation.x = Math.PI / 2; plastic.position.y = 0.52;
+    const star = new THREE.Mesh(starShape(0.27), goldMat);
+    star.rotation.x = -Math.PI / 2; star.position.set(-3.55 * m, 0.54, 5.95);
+    scene.add(plastic, star);
+  }
+
+  // --- Planet bumpers ---
+  bumpers.forEach((b, i) => {
+    const col = bumperCols[i];
+    const tex = liveTexture(256, 128, (g, w, h) => {
+      const bands = Array.from({length: 64}, (_, j) => {
+        const v = Math.sin(j * 0.42 + i) + 0.5 * Math.cos(j * 1.7 + i);
+        return css(mix(col, v > 0 ? 'foreground' : 'background', Math.abs(v) * 0.42));
+      });
+      for (let x = 0; x < w; x++) {
+        const a = x * Math.PI * 2 / w;
+        for (let y = 0; y < h; y++) {
+          const drift = 5 * Math.sin(a * 2 + i + y * 0.04) + 2 * Math.cos(a * 5 - y * 0.1);
+          g.fillStyle = bands[Math.max(0, Math.min(63, Math.floor((y + drift) / 2)))];
+          g.fillRect(x, y, 1, 1);
+        }
+      }
+    });
+    const grp = new THREE.Group();
+    grp.position.set(b.x, 0, b.z);
+    grp.scale.setScalar(b.r / 0.68);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.76, 0.22, 32), mk(Std, () => ({ color: mix(col, 'background', 0.5), emissive: C(col), emissiveIntensity: DARK ? 0.5 : 0.1 })));
+    base.position.y = 0.11;
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.06, 10, 40), wallMat);
+    collar.rotation.x = Math.PI / 2; collar.position.y = 0.24;
+    const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 20), mk(Std, () => ({ emissive: C(col), emissiveIntensity: DARK ? 0.22 : 0.05, roughness: 0.3 })));
+    sphere.material.map = tex;
+    sphere.position.y = 0.62; sphere.castShadow = true;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.05, 8, 48), mk(Std, () => ({ color: C('foreground'), emissive: C(col), emissiveIntensity: DARK ? 0.8 : 0.2 })));
+    ring.position.y = 0.62; ring.rotation.x = Math.PI / 2 - 0.35;
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), mk(Basic, () => ({ map: glow, color: C(col), transparent: true, opacity: 0.3, depthWrite: false, blending: blend() })));
+    pool.rotation.x = -Math.PI / 2; pool.position.y = 0.02;
+    grp.add(base, collar, sphere, ring, pool);
+    scene.add(grp);
+    bumperMeshes.push({ grp, base, sphere, ring, pool, col });
+  });
+
+  // --- Asteroid drop targets ---
+  for (const t of targets) {
+    const geo = new THREE.IcosahedronGeometry(0.38, 1);
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) { const f = 0.94 + 0.16 * Math.sin(p.getX(i) * 13 + t.z) * Math.cos(p.getY(i) * 11 + p.getZ(i) * 9); p.setXYZ(i, p.getX(i) * f, p.getY(i) * f, p.getZ(i) * f); }
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, mk(Std, () => ({ color: mix('orange', 'muted', 0.3), emissive: C('orange'), emissiveIntensity: DARK ? 0.25 : 0.05, roughness: 0.85, flatShading: true })));
+    m.position.set(t.x, 0.38, t.z); m.castShadow = true;
+    scene.add(m); targetMeshes.push(m);
+  }
+
+  // --- Top lane lights ---
+  for (const l of lanes) {
+    const m = new THREE.Mesh(starShape(0.42), mk(Std, () => ({ color: mix('yellow', 'background', 0.5), emissive: C('yellow'), emissiveIntensity: 0 })));
+    m.rotation.x = -Math.PI / 2; m.position.set(l.x, 0.02, LANE_Z);
+    scene.add(m); laneLights.push(m);
+  }
+
+  // --- Black hole, with a spiral of hot gas falling in ---
+  const gasTex = liveTexture(256, 256, (g, w) => {
+    for (let i = 0; i < 2600; i++) {
+      const t = (i % 650) / 650, a = t * 5 + (i / 650 | 0) * Math.PI / 2 + Math.sin(i * 12.9) * 0.35, r = (0.3 + t * 0.68) * w / 2;
+      g.globalAlpha = (1 - t) * 0.5; g.fillStyle = PALETTE[t < 0.35 ? 'yellow' : t < 0.7 ? 'orange' : 'red'];
+      g.beginPath(); g.arc(w / 2 + Math.cos(a) * r, w / 2 + Math.sin(a) * r, 3, 0, Math.PI * 2); g.fill();
+    }
+    g.globalAlpha = 1;
+  });
+  holeGas = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 3.7), new Basic({ map: gasTex, transparent: true, depthWrite: false }));
+  holeGas.rotation.x = -Math.PI / 2; holeGas.position.set(HOLE.x, 0.012, HOLE.z);
+  holeDisk = new THREE.Mesh(new THREE.CircleGeometry(0.72, 40), mk(Basic, () => ({ color: mix('background', 'foreground', DARK ? 0 : 0.95).lerp(new THREE.Color('#000000'), 0.8) })));
+  holeDisk.rotation.x = -Math.PI / 2; holeDisk.position.set(HOLE.x, 0.025, HOLE.z);
+  holeRing = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.07, 12, 64), mk(Std, () => ({ color: C('orange'), emissive: C('orange'), emissiveIntensity: DARK ? 1.2 : 0.4 })));
+  holeRing.rotation.x = Math.PI / 2; holeRing.position.set(HOLE.x, 0.1, HOLE.z);
+  scene.add(holeGas, holeDisk, holeRing);
+  const swirlN = 140, swp = new Float32Array(swirlN * 3);
+  for (let i = 0; i < swirlN; i++) {
+    const a = i * 0.7, r = 0.7 + (i / swirlN) * 1.1;
+    swp.set([Math.cos(a) * r, 0.06 + Math.random() * 0.25, Math.sin(a) * r], i * 3);
+  }
+  const swg = new THREE.BufferGeometry(); swg.setAttribute('position', new THREE.BufferAttribute(swp, 3));
+  holeSwirl = new THREE.Points(swg, mk(THREE.PointsMaterial, () => ({ color: C('yellow'), size: 0.14, map: glow, transparent: true, depthWrite: false, blending: blend() })));
+  holeSwirl.position.set(HOLE.x, 0, HOLE.z);
+  scene.add(holeSwirl);
+
+  // --- Flippers: tapered paddles with a bright stripe ---
+  const paddle = (r0, r1, x1) => {
+    const shape = new THREE.Shape();
+    shape.moveTo(0, -r0); shape.lineTo(x1, -r1); shape.absarc(x1, 0, r1, -Math.PI / 2, Math.PI / 2, false);
+    shape.lineTo(0, r0); shape.absarc(0, 0, r0, Math.PI / 2, Math.PI * 1.5, false);
+    return shape;
+  };
+  const fGeo = new THREE.ExtrudeGeometry(paddle(0.3, 0.14, 2), { depth: 0.32, bevelEnabled: true, bevelSize: 0.04, bevelThickness: 0.04, bevelSegments: 2 });
+  const inlay = new THREE.ShapeGeometry(paddle(0.17, 0.05, 1.85));
+  const fMat = mk(Std, () => ({ color: C('accent'), emissive: C('accent'), emissiveIntensity: DARK ? 0.45 : 0.12, roughness: 0.25, metalness: 0.3 }));
+  const inlayMat = mk(Std, () => ({ color: mix(DARK ? 'foreground' : 'background', 'yellow', 0.3), emissive: C(DARK ? 'foreground' : 'yellow'), emissiveIntensity: DARK ? 0.5 : 0.1, side: THREE.DoubleSide }));
+  const pinMat = mk(Std, () => ({ color: C('foreground'), metalness: 0.9, roughness: 0.15 }));
+  for (const f of flippers) {
+    const pivot = new THREE.Group();
+    pivot.position.set(f.px, 0, f.pz);
+    const m = new THREE.Mesh(fGeo, fMat);
+    m.rotation.x = Math.PI / 2; m.position.y = 0.42; m.castShadow = true;
+    const stripe = new THREE.Mesh(inlay, inlayMat); stripe.rotation.x = Math.PI / 2; stripe.position.y = 0.475;
+    const pin = new THREE.Mesh(cyl, pinMat); pin.scale.set(0.11, 0.5, 0.11); pin.position.y = 0.32;
+    pivot.add(m, stripe, pin);
+    scene.add(pivot); flipperPivots.push(pivot);
+  }
+
+  // --- Plunger ---
+  plunger = new THREE.Group();
+  const rod = new THREE.Mesh(cyl, pinMat); rod.scale.set(0.08, 1.2, 0.08); rod.rotation.x = Math.PI / 2; rod.position.set(0, 0.25, 0.6);
+  const head = new THREE.Mesh(cyl, fMat); head.scale.set(0.3, 0.2, 0.3); head.rotation.x = Math.PI / 2; head.position.set(0, 0.25, 0);
+  plunger.add(rod, head);
+  plunger.position.set(LANE_X, 0, REST_Z + R + 0.1);
+  scene.add(plunger);
+
+  // --- The ball: a polished little comet ---
+  ballMesh = new THREE.Mesh(new THREE.SphereGeometry(R, 32, 20), mk(Std, () => ({ color: DARK ? mix('foreground', 'accent', 0.1) : mix('foreground', 'accent', 0.35), emissive: C('foreground'), emissiveIntensity: DARK ? 0.6 : 0.25, metalness: 0.7, roughness: 0.08, envMapIntensity: 2 })));
+  ballMesh.castShadow = true;
+  scene.add(ballMesh);
+  ballLight = new THREE.PointLight(PALETTE.accent, DARK ? 6 : 2, 4, 0);
+  scene.add(ballLight);
+  for (let i = 0; i < 18; i++) {
+    const s = new THREE.Sprite(mk(THREE.SpriteMaterial, () => ({ map: glow, color: C('accent'), opacity: (1 - i / 18) * (DARK ? 0.6 : 0.5), transparent: true, depthWrite: false, blending: blend() })));
+    const sc = (1 - i / 20) * (i ? 0.95 : 1.7); s.scale.set(sc, sc, 1);
+    scene.add(s); trail.push(s); trailPos.push(new THREE.Vector3(LANE_X, R, REST_Z));
+  }
+
+  // --- Extra comets for multiball ---
+  const extraMat = mk(Std, () => ({ color: mix('magenta', 'foreground', 0.5), emissive: C('magenta'), emissiveIntensity: DARK ? 0.9 : 0.3, metalness: 0.6, roughness: 0.15 }));
+  for (let i = 0; i < 2; i++) {
+    const m = new THREE.Mesh(ballMesh.geometry, extraMat);
+    m.castShadow = true; m.visible = false;
+    scene.add(m); extraMeshes.push(m);
+  }
+
+  // --- Power-up gems ---
+  const gemGeo = new THREE.OctahedronGeometry(0.36, 0);
+  for (const [id, P] of Object.entries(POWERS)) gemMats[id] = mk(Std, () => ({ color: mix(P.col, 'foreground', 0.3), emissive: C(P.col), emissiveIntensity: DARK ? 0.8 : 0.35, roughness: 0.12, metalness: 0.3, flatShading: true }));
+  for (let i = 0; i < pickups.length; i++) {
+    const grp = new THREE.Group();
+    const gem = new THREE.Mesh(gemGeo, gemMats.nova); gem.castShadow = true;
+    const halo = new THREE.Sprite(haze('red', 0.4));
+    halo.scale.set(2.2, 2.2, 1);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.035, 8, 40), gemMats.nova);
+    ring.rotation.x = Math.PI / 2; ring.position.y = -0.48;
+    grp.add(gem, halo, ring); grp.visible = false;
+    scene.add(grp); pickupMeshes.push({ grp, gem, halo, ring });
+  }
+
+  // --- The saucer: a roaming target that drops power-ups ---
+  ufoMesh = new THREE.Group();
+  const hull = new THREE.Mesh(new THREE.SphereGeometry(0.6, 32, 16), mk(Std, () => ({ color: mix('foreground', 'muted', 0.3), metalness: 0.8, roughness: 0.2, emissive: C('green'), emissiveIntensity: DARK ? 0.15 : 0.05 })));
+  hull.scale.y = 0.28; hull.castShadow = true;
+  const domeMat = mk(Std, () => ({ color: C('green'), emissive: C('green'), emissiveIntensity: DARK ? 0.7 : 0.3, roughness: 0.15 }));
+  ufoDome = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
+  ufoDome.position.y = 0.1;
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.04, 8, 40), domeMat);
+  band.rotation.x = Math.PI / 2;
+  ufoMesh.add(hull, ufoDome, band);
+  for (let i = 0; i < 8; i++) {                             // running lights, so its spin shows
+    const light = new THREE.Mesh(cyl, goldMat), a = i / 8 * Math.PI * 2;
+    light.scale.set(0.055, 0.04, 0.055); light.position.set(Math.cos(a) * 0.45, 0.125, Math.sin(a) * 0.45);
+    ufoMesh.add(light);
+  }
+  scene.add(ufoMesh);
+
+  // --- Force field across the drain ---
+  shieldMesh = new THREE.Mesh(box, mk(Std, () => ({ color: C('green'), emissive: C('green'), emissiveIntensity: DARK ? 2 : 0.5, transparent: true, opacity: 0.85 })));
+  shieldMesh.scale.set(10.9, 0.3, 0.14); shieldMesh.position.set(-0.05, 0.25, SHIELD_Z); shieldMesh.visible = false;
+  scene.add(shieldMesh);
+
+  // --- Ball-save light between the flippers ---
+  saveLight = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.42, 32), mk(Std, () => ({ color: mix('green', 'background', 0.6), emissive: C('green'), emissiveIntensity: 0 })));
+  saveLight.rotation.x = -Math.PI / 2; saveLight.position.set(0, 0.02, 10.7);
+  scene.add(saveLight);
+
+  // --- A shooting star now and then, far behind the table ---
+  shootingStar = new THREE.Sprite(mk(THREE.SpriteMaterial, () => ({ map: glow, color: C('foreground'), transparent: true, opacity: 0, depthWrite: false, blending: blend() })));
+  shootingStar.scale.set(16, 0.5, 1);
+  scene.add(shootingStar);
+
+  // --- Shockwaves that spread over the playfield from big hits ---
+  const waveGeo = new THREE.RingGeometry(0.86, 1, 56);
+  for (let i = 0; i < 8; i++) {
+    const m = new THREE.Mesh(waveGeo, mk(Basic, () => ({ transparent: true, opacity: 0, depthWrite: false, blending: blend() })));
+    m.rotation.x = -Math.PI / 2; m.visible = false; m.userData.life = 0;
+    scene.add(m); waves.push(m);
+  }
+
+  // --- Score popups and power-up timers, in the page over the canvas ---
+  for (let i = 0; i < 10; i++) { const el = document.createElement('div'); el.className = 'pop'; document.body.append(el); popEls.push(el); }
+  for (const k of Object.keys(fx)) {
+    const el = document.createElement('div');
+    el.className = 'chip'; el.style.color = `var(--${POWERS[k].col})`;
+    el.append(POWERS[k].tag, document.createElement('i'));
+    $('fx').append(el); chips[k] = el;
+  }
+
+  // --- Sparks ---
+  const pg = new THREE.BufferGeometry();
+  pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P_COUNT * 3).fill(-999), 3));
+  pg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(P_COUNT * 3), 3));
+  particles = new THREE.Points(pg, mk(THREE.PointsMaterial, () => ({ size: 0.26, map: glow, vertexColors: true, transparent: true, depthWrite: false, blending: blend() })));
+  particles.frustumCulled = false;
+  scene.add(particles);
+  for (let i = 0; i < P_COUNT; i++) pData.push({ x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, life: 0 });
+
+  sun.position.set(-4, 18, 10);
+  Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 16, bottom: -16 });
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+
+  // Bloom is for dark themes only; applyTheme() switches it.
+  bloom = new THREE.EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
+  bloom.setPixelRatio(renderer.getPixelRatio());
+  bloom.addPass(new THREE.RenderPass(scene, camera));
+  bloom.addPass(new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.45, 0.7));
+  bloom.addPass(new THREE.OutputPass());
+
+  // --- Theme picker: T anywhere, the button in play, the chips on the title and pause screens ---
+  $('btn-theme').addEventListener('click', () => nextTheme());
+  addEventListener('keydown', event => { if (event.code === 'KeyT' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && state !== 'help') nextTheme(); });
+  for (const row of document.querySelectorAll('.themes')) THEMES.forEach((t, i) => {
+    const b = document.createElement('button');
+    b.className = 'th'; b.dataset.theme = i;
+    b.innerHTML = `<i style="background:linear-gradient(135deg, ${t.background} 50%, ${t.accent} 50%);border:1px solid ${t.foreground}66"></i>${t.name}`;
+    b.addEventListener('click', () => nextTheme(i));
+    row.append(b);
+  });
+  const wanted = Number(FIXED_SEED ? launchParam('theme') ?? 0 : saved.get('theme', 0));
+  applyTheme(THEMES[wanted] ? wanted : 0);
+}
+
+function sparks(x, z, color, count = 16, speed = 4) {
+  if (speed >= 7) shockwave(x, z, color, 1.6 + count * 0.05);
+  const c = C(color);
+  const colors = particles.geometry.attributes.color;
+  for (let i = 0; i < count; i++) {
+    const p = pData[pIndex], a = Math.random() * Math.PI * 2, s = speed * (0.4 + Math.random() * 0.8);
+    Object.assign(p, { x, y: 0.4, z, vx: Math.cos(a) * s, vy: 1 + Math.random() * 3, vz: Math.sin(a) * s, life: 0.5 + Math.random() * 0.4 });
+    colors.setXYZ(pIndex, c.r, c.g, c.b);
+    pIndex = (pIndex + 1) % P_COUNT;
+  }
+  colors.needsUpdate = true;
+}
+
+function resized() {
+  fitCamera(TABLE.maxX - TABLE.minX, TABLE.maxZ - TABLE.minZ, { tilt: 0.98, target: [(TABLE.maxX + TABLE.minX) / 2, 0, (TABLE.maxZ + TABLE.minZ) / 2 + 0.4], margin: 0.94 });
+  bloom?.setSize(innerWidth, innerHeight);
+  camBase.copy(camera.position);
+  camTarget.set((TABLE.maxX + TABLE.minX) / 2, 0, (TABLE.maxZ + TABLE.minZ) / 2 + 0.4);
+}
+
+function message(text, seconds = 1.8) {
+  $('msg').textContent = text;
+  $('msg').classList.add('show');
+  $('msg').classList.remove('pop'); void $('msg').offsetWidth; $('msg').classList.add('pop');
+  msgTimer = seconds;
+}
+
+function serveBall() {
+  ball = mainBall;
+  Object.assign(ball, { x: LANE_X, z: REST_Z, vx: 0, vz: 0, captured: 0, holeCool: 0, launched: false });
+  for (const p of trailPos) p.set(LANE_X, R, REST_Z);
+  tilted = false; nudges = 0; charge = 0;
+}
+
+function reset() {
+  balls = 3; mult = 1; level = 0; gravity = 11; jackpot = 5000; ballSave = 0;
+  needRelease = true; nudgeCool = 0; targetReset = 0; msgTimer = 0;
+  score = 0; hitStop = 0; flashAmt = 0; ballFlash = 0;
+  extras.length = 0; powerTimer = 10; combo = 0; comboTimer = 0;
+  fx.nova = fx.shield = fx.warp = 0;
+  for (const p of pickups) p.active = false;
+  Object.assign(ufo, { t: 0, down: 0, flash: 0, x: 0.1, z: 2.7, vx: 0 });
+  for (const t of targets) t.down = false;
+  for (const l of lanes) { l.lit = false; l.inside = false; }
+  serveBall();
+  $('msg').classList.remove('show');
+}
+
+function award(points, x, z, color) {
+  score += points * scoreMult();
+  if (x === undefined) return;
+  sparks(x, z, color, 14, 4);
+  popup(`+${formatScore(points * scoreMult())}`, x, z, color);
+  combo++; comboTimer = 2.5;
+  if (combo % 5 === 0) {
+    const bonus = combo * 200 * scoreMult();
+    score += bonus;
+    message(`COMBO ×${combo} · +${formatScore(bonus)}`, 1.2);
+    sound(660 + combo * 20, 0.15, 'triangle', 1320 + combo * 20, 0.07);
+  }
+}
+
+function spawnPickup(x, z) {
+  const p = pickups.find(o => !o.active);
+  if (!p) return;
+  const pool = ['multi', 'multi', 'nova', 'nova', 'nova', 'shield', 'shield', 'shield', 'warp', 'warp'];
+  if (balls < 5) pool.push('extra');
+  Object.assign(p, { active: true, x, z, type: pool[Math.floor(random() * pool.length)], life: 14, age: 0 });
+  sparks(x, z, POWERS[p.type].col, 18, 3);
+  sound(880, 0.2, 'sine', 1760, 0.06);
+}
+
+function collect(p) {
+  const P = POWERS[p.type];
+  p.active = false;
+  score += 500 * scoreMult();
+  message(P.name, 2);
+  kick(0.7); flash(0.4, P.col); hitStop = Math.max(hitStop, 0.06); ballFlash = 1;
+  sparks(p.x, p.z, P.col, 40, 7);
+  punch(0.4, 150, 6000);
+  [659, 880, 1175, 1568].forEach((f, i) => setTimeout(() => sound(f, 0.18, 'triangle', f, 0.07), 60 * i));
+  if (P.time) fx[p.type] = P.time;
+  else if (p.type === 'extra') balls++;
+  else while (extras.length < 2) {
+    const side = extras.length ? 1 : -1;
+    extras.push({ x: ball.x, z: ball.z, vx: side * (4 + random() * 3), vz: -(13 + random() * 4), captured: 0, holeCool: 0.5, launched: true, still: 0 });
+  }
+}
+
+// Ball against a capsule from (ax,az) to (bx,bz) of radius r. Surface velocity (sx,sz) for moving flippers.
+function collide(ax, az, bx, bz, r, e, sx = 0, sz = 0) {
+  const abx = bx - ax, abz = bz - az, len2 = abx * abx + abz * abz;
+  const t = len2 ? THREE.MathUtils.clamp(((ball.x - ax) * abx + (ball.z - az) * abz) / len2, 0, 1) : 0;
+  const cx = ax + t * abx, cz = az + t * abz;
+  let dx = ball.x - cx, dz = ball.z - cz;
+  const d = Math.hypot(dx, dz), min = R + r;
+  if (d >= min || d < 1e-6) return null;
+  const nx = dx / d, nz = dz / d;
+  ball.x = cx + nx * min; ball.z = cz + nz * min;
+  const rvx = ball.vx - sx, rvz = ball.vz - sz, vn = rvx * nx + rvz * nz;
+  if (vn < 0) { ball.vx -= (1 + e) * vn * nx; ball.vz -= (1 + e) * vn * nz; }
+  return { nx, nz, impact: -vn, t, cx, cz };
+}
+
+function update(dt) {
+  ball = mainBall;
+  const inPlay = ball.launched || extras.length > 0;
+  if (!isHeld('action')) needRelease = false;
+  nudgeCool = Math.max(0, nudgeCool - dt);
+  nudges = Math.max(0, nudges - dt * 0.4);
+  if (ballSave > 0 && ball.launched) ballSave -= dt;
+  for (const b of bumpers) b.cool = Math.max(0, b.cool - dt);
+
+  // Power-ups: timers run down, and a gem appears now and then while a ball is in play.
+  if (inPlay) {
+    for (const k in fx) if (fx[k] > 0 && (fx[k] -= dt) <= 0) { fx[k] = 0; sound(440, 0.25, 'triangle', 220, 0.06); }
+    if ((powerTimer -= dt) <= 0) {
+      powerTimer = 14 + random() * 8;
+      if (!pickups.some(p => p.active)) { const [x, z] = SPOTS[Math.floor(random() * SPOTS.length)]; spawnPickup(x, z); }
+    }
+  }
+  for (const p of pickups) if (p.active) { p.age += dt; if ((p.life -= dt) <= 0) p.active = false; }
+  if (comboTimer > 0 && (comboTimer -= dt) <= 0) combo = 0;
+
+  // The saucer weaves across the middle of the table; shot down, it comes back after a while.
+  ufo.t += dt;
+  ufo.x = 0.1 + 3.3 * Math.sin(ufo.t * 0.55);
+  ufo.vx = 3.3 * 0.55 * Math.cos(ufo.t * 0.55);
+  ufo.z = 2.7 + 0.6 * Math.sin(ufo.t * 1.3);
+  if (ufo.down > 0 && (ufo.down -= dt) <= 0) { ufo.down = 0; sound(300, 0.3, 'sine', 900, 0.05); }
+
+  // Flipper buttons also slide the lit top lanes, as on a real table.
+  if (!tilted && (wasPressed('left') || wasPressed('right'))) {
+    sound(wasPressed('left') ? 180 : 200, 0.05, 'square', 90, 0.07);
+    noise(0.02, 0.14, 4000, 'highpass');
+    noise(0.05, 0.12, 900);
+    const lit = lanes.map(l => l.lit), n = lit.length;
+    lanes.forEach((l, i) => l.lit = wasPressed('left') ? lit[(i + 1) % n] : lit[(i + n - 1) % n]);
+  }
+
+  // Nudge the table; too many and it tilts.
+  if (wasPressed('up') && nudgeCool <= 0 && !tilted && inPlay) {
+    nudgeCool = 0.6; nudges += 1; kick(0.7);
+    for (const b of [mainBall, ...extras]) if (b.launched) { b.vx += (random() - 0.5) * 4; b.vz -= 3; }
+    punch(0.35, 90, 2500); noise(0.12, 0.2, 400);
+    if (nudges > 3.2) { tilted = true; message('TILT', 3); sound(110, 0.8, 'sawtooth', 55, 0.15); kick(1); flash(0.5, 'red'); }
+    else if (nudges > 2.2) message('DANGER', 1);
+  }
+
+  // Plunger
+  const ready = !ball.launched && ball.z > 10.5 && ball.x > 5.5;
+  if (ready) {
+    ball.x = LANE_X; ball.z = REST_Z; ball.vx = ball.vz = 0;
+    if (isHeld('action') && !needRelease) charge = Math.min(1, charge + dt * 1.1);
+    else if (charge > 0) {
+      ball.vz = -(23 + 13 * charge);
+      ball.launched = true;
+      if (ballSave === 0) ballSave = 8;
+      sound(160 + charge * 200, 0.3, 'sawtooth', 700 + charge * 600, 0.08);
+      noise(0.15, 0.15, 1200); punch(0.2 + charge * 0.2, 120, 3500);
+      kick(0.25 + charge * 0.35);
+      charge = 0;
+    }
+  }
+
+  if (targetReset > 0 && (targetReset -= dt) <= 0) { for (const t of targets) t.down = false; sound(660, 0.2, 'triangle', 990, 0.06); }
+
+  if (hitStop > 0) { hitStop -= dt; return; }   // a split-second freeze sells big hits
+  const h = dt / SUB;
+  for (let s = 0; s < SUB; s++) {
+    for (const f of flippers) {
+      const target = isHeld(f.action) && !tilted ? f.up : f.rest;
+      const speed = target === f.up ? 30 : 16;
+      const prev = f.ang;
+      f.ang = Math.abs(target - f.ang) < speed * h ? target : f.ang + Math.sign(target - f.ang) * speed * h;
+      f.omega = (f.ang - prev) / h;
+    }
+    for (const b of [mainBall, ...extras]) {
+      if (b.gone || b.captured > 0 || b === mainBall && !b.launched && ready) continue;
+      ball = b;
+      step(h);
+      ball = mainBall;
+      if (state !== 'playing') return;
+    }
+  }
+
+  const cradling = flippers.some(f => isHeld(f.action));
+  for (const b of [mainBall, ...extras]) {
+    // The black hole holds the ball, then flings it back out.
+    if (b.captured > 0) {
+      b.captured -= dt;
+      b.x = THREE.MathUtils.damp(b.x, HOLE.x, 10, dt); b.z = THREE.MathUtils.damp(b.z, HOLE.z, 10, dt);
+      if (b.captured <= 0) {
+        const a = 2.2 + random() * 0.5;   // out toward the lower left
+        b.x = HOLE.x + Math.cos(a) * 1.1; b.z = HOLE.z + Math.sin(a) * 1.1;
+        b.vx = Math.cos(a) * 9; b.vz = Math.sin(a) * 9;
+        b.holeCool = 1;
+        noise(0.3, 0.25, 700); sound(220, 0.3, 'sawtooth', 660, 0.08); punch(0.35, 100);
+        kick(0.6); flash(0.25, 'orange'); ballFlash = 1;
+        sparks(b.x, b.z, 'orange', 30, 6);
+      }
+    }
+    b.holeCool = Math.max(0, b.holeCool - dt);
+
+    // A ball that sits still in play (and isn't being cradled on a raised flipper) gets a kick loose.
+    if (b.launched && b.captured <= 0 && !(cradling && b.z > 6) && Math.hypot(b.vx, b.vz) < 1.2) b.still = (b.still ?? 0) + dt;
+    else b.still = 0;
+    if (b.still > 1.5) {
+      b.still = 0;
+      b.vx = (b.x > 0.6 ? -1 : 1) * (2 + random() * 2); b.vz = b.x > 5.5 ? -32 : -6;
+      kick(0.5); noise(0.12, 0.2, 400); punch(0.25, 90, 2500);
+      message('NUDGE', 0.8);
+    }
+  }
+  if (msgTimer > 0 && (msgTimer -= dt) <= 0) $('msg').classList.remove('show');
+}
+
+function step(h) {
+  ball.vz += gravity * (fx.warp > 0 ? 0.45 : 1) * h;
+  // The black hole's pull
+  const hx = HOLE.x - ball.x, hz = HOLE.z - ball.z, hd = Math.hypot(hx, hz);
+  if (ball.holeCool <= 0 && hd < 2.2) {
+    const pull = 14 * (1 - hd / 2.2);
+    ball.vx += hx / hd * pull * h; ball.vz += hz / hd * pull * h;
+    if (hd < 0.42) {
+      ball.captured = 1.4; ball.vx = ball.vz = 0;
+      const won = jackpot * scoreMult();
+      score += won;
+      message(`JACKPOT ${formatScore(won)}`);
+      kick(1.1); flash(0.7, 'yellow'); hitStop = 0.12; ballFlash = 1;
+      punch(0.5, 80, 3000);
+      sound(130, 0.9, 'sine', 40, 0.25);
+      [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => sound(f, 0.25, 'triangle', f, 0.07), 120 * i));
+      sparks(HOLE.x, HOLE.z, 'yellow', 50, 7);
+      return;
+    }
+  }
+  const sp = Math.hypot(ball.vx, ball.vz);
+  if (sp > MAX_SPEED) { ball.vx *= MAX_SPEED / sp; ball.vz *= MAX_SPEED / sp; }
+  ball.x += ball.vx * h; ball.z += ball.vz * h;
+
+  for (const s of segs) {
+    if (s.kind === 'gate' && (ball.vz < 0 || ball.z > -3.5)) continue;
+    const hit = collide(s.ax, s.az, s.bx, s.bz, s.r, s.e);
+    if (!hit) continue;
+    if (s.kind === 'sling' && hit.impact > 2.5 && hit.nx * s.side > 0) {
+      ball.vx += hit.nx * 9; ball.vz += hit.nz * 9;
+      s.flash = 1;
+      award(50, ball.x, ball.z, 'magenta');
+      punch(0.3, 200, 6000); sound(600, 0.07, 'square', 1100, 0.06);
+      kick(0.4); flash(0.12, 'magenta'); hitStop = Math.max(hitStop, 0.025); ballFlash = 1;
+    } else if (hit.impact > 5) {
+      noise(0.03, Math.min(0.22, hit.impact * 0.015), 3000, 'highpass');
+      noise(0.05, Math.min(0.18, hit.impact * 0.012), 900);
+      if (hit.impact > 12) kick(0.3);
+    }
+  }
+
+  bumpers.forEach((b, i) => {
+    const hit = collide(b.x, b.z, b.x, b.z, b.r, 0.5);
+    if (!hit) return;
+    ball.vx += hit.nx * (10 + level); ball.vz += hit.nz * (10 + level);
+    if (b.cool > 0) return;
+    b.cool = 0.08; b.flash = 1; kick(0.45); ballFlash = 1;
+    flash(0.15, bumperMeshes[i].col); hitStop = Math.max(hitStop, 0.035);
+    award(100, b.x, b.z, bumperMeshes[i].col);
+    sparks(b.x, b.z, bumperMeshes[i].col, 12, 7);
+    punch(0.35, 180, 7000);
+    sound([392, 494, 587, 698, 784][i], 0.09, 'square', [784, 988, 1175, 1397, 1568][i], 0.09);
+  });
+
+  for (const t of targets) {
+    if (t.down) continue;
+    const hit = collide(t.x, t.z, t.x, t.z, t.r, 0.4);
+    if (!hit) continue;
+    t.down = true;
+    award(500, t.x, t.z, 'orange');
+    noise(0.2, 0.25, 900); sound(250, 0.12, 'triangle', 120, 0.08); punch(0.4, 140, 5000);
+    kick(0.55); flash(0.15, 'orange'); hitStop = Math.max(hitStop, 0.05); ballFlash = 1;
+    if (targets.every(o => o.down)) {
+      level++; gravity = 11 * (1 + level * 0.06); jackpot += 2500;
+      score += 5000 * scoreMult();
+      message(`ASTEROID FIELD CLEARED · JACKPOT ${formatScore(jackpot)}`, 2.2);
+      kick(0.9); flash(0.45, 'accent');
+      [392, 523, 659].forEach(f => sound(f, 0.5, 'triangle', f, 0.06));
+      targetReset = 1.2;
+      spawnPickup(-3.3, -1.7);
+    }
+  }
+
+  for (const l of lanes) {
+    const inside = Math.abs(ball.x - l.x) < 0.42 && Math.abs(ball.z - LANE_Z) < 0.35;
+    if (inside && !l.inside) {
+      if (!l.lit) { l.lit = true; award(250, l.x, LANE_Z, 'yellow'); sound(880, 0.08, 'triangle', 1320, 0.07); }
+      else award(50);
+      if (lanes.every(o => o.lit)) {
+        if (mult < 5) mult++;
+        message(`MULTIPLIER ×${mult}`);
+        kick(0.5); flash(0.35, 'yellow');
+        [523, 659, 784].forEach(f => sound(f * mult / 2, 0.4, 'square', f * mult / 2, 0.05));
+        setTimeout(() => lanes.forEach(o => o.lit = false), 400);
+        lanes.forEach(o => o.lit = 'flash');
+      }
+    }
+    l.inside = inside;
+  }
+
+  flippers.forEach(f => {
+    const ca = Math.cos(f.ang), sa = Math.sin(f.ang);
+    const tx = f.px + ca * f.len, tz = f.pz + sa * f.len;
+    // radius tapers from 0.3 at the pivot to 0.14 at the tip; approximate with the radius at the closest point
+    const abx = tx - f.px, abz = tz - f.pz;
+    const t = THREE.MathUtils.clamp(((ball.x - f.px) * abx + (ball.z - f.pz) * abz) / (f.len * f.len), 0, 1);
+    const r = 0.3 - 0.16 * t;
+    const cx = f.px + abx * t, cz = f.pz + abz * t;
+    const sx = -f.omega * (cz - f.pz), sz = f.omega * (cx - f.px);
+    const hit = collide(f.px, f.pz, tx, tz, r, 0.25, sx, sz);
+    if (hit && hit.impact > 6) { noise(0.02, 0.16, 4500, 'highpass'); noise(0.05, 0.12, 1200); if (hit.impact > 14) kick(0.25); }
+  });
+
+  // The saucer: knock it out of the sky for a power-up.
+  if (ufo.down <= 0) {
+    const hit = collide(ufo.x, ufo.z, ufo.x, ufo.z, 0.6, 0.6, ufo.vx, 0);
+    if (hit) {
+      ball.vx += hit.nx * 7; ball.vz += hit.nz * 7;
+      ufo.down = 9; ufo.flash = 1;
+      award(1000, ufo.x, ufo.z, 'green');
+      sparks(ufo.x, ufo.z, 'green', 36, 8);
+      message('SAUCER DOWN', 1.4);
+      punch(0.45, 120, 6000); noise(0.35, 0.25, 1200); sound(900, 0.4, 'sawtooth', 120, 0.09);
+      kick(0.8); flash(0.3, 'green'); hitStop = Math.max(hitStop, 0.07); ballFlash = 1;
+      spawnPickup(ufo.x, ufo.z);
+    }
+  }
+
+  for (const p of pickups) if (p.active && p.age > 0.45 && Math.hypot(ball.x - p.x, ball.z - p.z) < R + 0.5) collect(p);
+
+  // The force field throws a draining ball back up the table.
+  if (fx.shield > 0) {
+    const hit = collide(-5.5, SHIELD_Z, 5.4, SHIELD_Z, 0.1, 0.3);
+    if (hit && hit.nz < 0) {
+      ball.vz = -(16 + random() * 3); ball.vx += (random() - 0.5) * 3;
+      sparks(ball.x, SHIELD_Z, 'green', 20, 5);
+      sound(330, 0.2, 'sine', 990, 0.1); punch(0.3, 110, 4000);
+      kick(0.35); flash(0.15, 'green'); ballFlash = 1;
+    }
+  }
+
+  // Back down the launch lane: set up for another launch.
+  if (ball === mainBall && ball.x > 5.5 && ball.z > 10.8 && Math.abs(ball.vz) < 3) { ball.launched = false; charge = 0; }
+
+  // Drain
+  if (ball.z > 12.6 && ball.x < 5.5) drain();
+}
+
+function drain() {
+  // With other balls still in play, losing one costs nothing; the plunger's ball lives on in another.
+  if (extras.length) {
+    sparks(ball.x, 12.2, 'magenta', 16, 4);
+    noise(0.2, 0.15, 500); sound(330, 0.25, 'triangle', 110, 0.07);
+    if (ball !== mainBall) { ball.gone = true; extras.splice(extras.indexOf(ball), 1); return; }
+    const e = extras.pop();
+    e.gone = true;
+    Object.assign(mainBall, { x: e.x, z: e.z, vx: e.vx, vz: e.vz, captured: e.captured, holeCool: e.holeCool, launched: true, still: 0 });
+    for (const p of trailPos) p.set(e.x, R, e.z);
+    return;
+  }
+  if (ballSave > 0 && !tilted) {
+    message('BALL SAVED'); flash(0.25, 'green');
+    sound(660, 0.15, 'triangle', 880, 0.08);
+    serveBall();
+    return;
+  }
+  balls--;
+  ballSave = 0;
+  kick(0.9); flash(0.45, 'red');
+  punch(0.45, 70, 2000);
+  noise(0.6, 0.25, 300); sound(220, 0.6, 'sawtooth', 55, 0.1);
+  if (balls <= 0) return endRound(false, { title: 'LOST IN SPACE', detail: `Score ${formatScore(score)} · multiplier ×${mult} · jackpot ${formatScore(jackpot)}` });
+  message(balls === 1 ? 'LAST BALL' : `${balls} BALLS LEFT`);
+  serveBall();
+}
+
+let _time = 0;
+const _lampColor = new THREE.Color();
+function draw(dt) {
+  const live = state !== 'paused';
+  if (live) _time += dt;
+
+  // the camera leans a little after the ball, and drifts on the title and end screens
+  camOff = THREE.MathUtils.damp(camOff, state === 'playing' || state === 'paused' ? (ball.x - 0.6) * 0.05 : Math.sin(_time * 0.35) * 1.4, 2.5, dt);
+  camera.position.set(camBase.x + camOff, camBase.y, camBase.z);
+  camera.lookAt(camTarget);
+
+  // the score pops as it climbs
+  if (score > lastScore) scorePop = Math.min(1, scorePop + 0.6);
+  lastScore = score;
+  scorePop = Math.max(0, scorePop - dt * 4);
+  $('score').style.transform = `scale(${1 + scorePop * 0.35})`;
+
+  // power-up timers
+  for (const k in chips) {
+    const on = state === 'playing' && fx[k] > 0;
+    chips[k].classList.toggle('on', on);
+    if (on) { chips[k].firstChild.textContent = `${POWERS[k].tag} ${Math.ceil(fx[k])}s`; chips[k].lastChild.style.width = `${fx[k] / POWERS[k].time * 100}%`; }
+  }
+
+  // rim lights surge with every flash; the save light glows while a drain is free
+  rimMat.emissiveIntensity = (DARK ? 0.9 : 0.2) * (1 + flashAmt * 2.5);
+  tubeMat.emissiveIntensity = (DARK ? 0.9 : 0.25) * (1 + flashAmt * 1.5);
+  const saving = state === 'playing' && ballSave > 0 && (ballSave > 2 || Math.sin(_time * 20) > 0);
+  saveLight.material.emissiveIntensity = THREE.MathUtils.damp(saveLight.material.emissiveIntensity, saving ? (DARK ? 2.2 : 0.9) : 0, 14, dt);
+
+  // comet tail takes the colour of the power-up it carries
+  const tc = fx.nova > 0 ? 'red' : fx.warp > 0 ? 'cyan' : 'accent';
+  if (tc !== trailCol) { trailCol = tc; for (const t of trail) t.material.color.set(PALETTE[tc]); }
+
+  // shooting stars
+  if (live) {
+    if ((starTimer -= dt) <= 0) {
+      starTimer = 4 + Math.random() * 7;
+      starVel = (Math.random() < 0.5 ? -1 : 1) * (70 + Math.random() * 40);
+      shootingStar.position.set(-Math.sign(starVel) * 95, -50 - Math.random() * 45, -85);
+      shootingStar.material.rotation = -Math.sign(starVel) * 0.18;
+      shootingStar.userData.life = 0;
+    }
+    const st = shootingStar;
+    st.userData.life = (st.userData.life ?? 9) + dt;
+    st.position.x += starVel * dt; st.position.y -= Math.abs(starVel) * 0.18 * dt;
+    st.material.opacity = Math.max(0, Math.sin(Math.min(1, st.userData.life / 1.8) * Math.PI)) * (DARK ? 0.9 : 0.5);
+  }
+
+  // flippers
+  flippers.forEach((f, i) => flipperPivots[i].rotation.y = -f.ang);
+
+  // ball and trail
+  const by = ball.captured > 0 ? R - (1 - ball.captured / 1.4) * 0.5 : R;
+  ballMesh.position.set(ball.x, by, ball.z);
+  ballFlash = Math.max(0, ballFlash - dt * 8);
+  ballMesh.scale.setScalar((ball.captured > 0 ? Math.max(0.2, ball.captured / 1.4) : 1) * (1 + ballFlash * 0.25));
+  ballMesh.material.emissiveIntensity = (DARK ? 0.6 : 0.25) + ballFlash * 3 + (fx.nova > 0 ? 0.8 : 0);
+  ballMesh.material.emissive.set(fx.nova > 0 ? PALETTE.red : DARK ? PALETTE.foreground : PALETTE.accent);
+  ballLight.color.set(fx.nova > 0 ? PALETTE.red : PALETTE.accent);
+
+  // multiball comets
+  extraMeshes.forEach((m, i) => {
+    const e = extras[i];
+    m.visible = !!e;
+    if (!e) return;
+    const k = e.captured > 0 ? Math.max(0.2, e.captured / 1.4) : 1;
+    m.position.set(e.x, R * k, e.z); m.scale.setScalar(k);
+  });
+
+  // power-up gems bob, spin and blink before they fade
+  pickups.forEach((p, i) => {
+    const m = pickupMeshes[i];
+    m.grp.visible = p.active && (p.life > 3 || Math.sin(_time * 22) > -0.2);
+    if (!p.active) return;
+    m.gem.material = m.ring.material = gemMats[p.type];
+    m.halo.material.color.set(PALETTE[POWERS[p.type].col]);
+    m.grp.position.set(p.x, 0.62 + Math.sin(_time * 3 + i) * 0.1, p.z);
+    m.grp.scale.setScalar(Math.min(1, p.age * 4) * (1 + 0.08 * Math.sin(_time * 6)));
+    m.gem.rotation.y = _time * 2.4; m.gem.rotation.x = _time * 1.1;
+  });
+
+  // saucer
+  ufo.flash = Math.max(0, ufo.flash - dt * 4);
+  ufoMesh.scale.setScalar(THREE.MathUtils.damp(ufoMesh.scale.x, ufo.down > 0 ? 0.001 : 1, 8, dt));
+  ufoMesh.position.set(ufo.x, 0.6 + Math.sin(_time * 2.5) * 0.06 + (ufo.down > 0 ? 1.5 : 0) * (1 - ufoMesh.scale.x), ufo.z);
+  ufoMesh.rotation.z = -ufo.vx * 0.08;
+  if (live) ufoMesh.rotation.y += dt * (2 + ufo.flash * 20);
+  ufoDome.material.emissiveIntensity = (DARK ? 0.7 : 0.3) * (1 + 0.4 * Math.sin(_time * 8)) + ufo.flash * 3;
+
+  // force field
+  shieldMesh.visible = fx.shield > 0 && (fx.shield > 2.5 || Math.sin(_time * 24) > 0);
+  shieldMesh.material.opacity = 0.6 + 0.25 * Math.sin(_time * 10);
+  ballLight.intensity = (DARK ? 6 : 2) * (1 + ballFlash * 2);
+  flashAmt = Math.max(0, flashAmt - dt * 4);
+  $('flash').style.opacity = flashAmt * (DARK ? 0.6 : 0.35);
+  ballLight.position.set(ball.x, 1, ball.z);
+  if (live) {
+    trailPos.pop(); trailPos.unshift(_tmp.set(ball.x, by, ball.z).clone());
+    trail.forEach((s, i) => s.position.copy(trailPos[i]));
+  }
+
+  // plunger pulls back while charging
+  plunger.position.z = REST_Z + R + 0.12 + (ball.launched ? 0 : charge * 0.8);
+  $('charge').style.width = `${charge * 100}%`;
+  $('launch').classList.toggle('show', state === 'playing' && !ball.launched);
+
+  // bumpers pulse when struck
+  bumpers.forEach((b, i) => {
+    const m = bumperMeshes[i];
+    b.flash = Math.max(0, b.flash - dt * 6);
+    m.base.material.emissiveIntensity = (DARK ? 0.5 : 0.1) + b.flash * 2.5;
+    m.ring.material.emissiveIntensity = (DARK ? 0.8 : 0.2) + b.flash * 3;
+    m.pool.material.opacity = 0.3 + b.flash * 0.7;
+    m.sphere.scale.setScalar(1 + b.flash * b.flash * 0.35);
+    if (live) { m.sphere.rotation.y += dt * 0.8; m.ring.rotation.z += dt * 0.4; }
+  });
+  for (const s of segs) if (s.kind === 'sling') {
+    s.flash = Math.max(0, s.flash - dt * 5);
+    s.mesh.material.emissiveIntensity = (DARK ? 0.6 : 0.15) + s.flash * 3;
+  }
+
+  // drop targets sink and rise
+  targets.forEach((t, i) => {
+    const m = targetMeshes[i];
+    m.position.y = THREE.MathUtils.damp(m.position.y, t.down ? -0.5 : 0.38, 12, dt);
+    if (live) m.rotation.y += dt * (0.3 + i * 0.1);
+  });
+
+  // lanes
+  lanes.forEach((l, i) => {
+    const on = l.lit === 'flash' ? Math.sin(_time * 30) > 0 : l.lit;
+    laneLights[i].material.emissiveIntensity = on ? (DARK ? 2 : 0.8) : 0.05;
+  });
+
+  // black hole
+  if (live) {
+    holeSwirl.rotation.y -= dt * 2.5;
+    holeRing.rotation.z += dt;
+    holeRing.material.emissiveIntensity = (DARK ? 1.2 : 0.4) * (1 + 0.25 * Math.sin(_time * 4)) + (ball.captured > 0 ? 2 : 0);
+    stars.rotation.y += dt * 0.004;
+    planet.rotation.y += dt * 0.05;
+    holeGas.rotation.z += dt * 1.6;
+    iceWorld.rotation.y += dt * 0.08;
+    iceMoon.position.set(iceWorld.position.x + Math.cos(_time * 0.3) * 5.4, iceWorld.position.y + Math.sin(_time * 0.3) * 1.6, iceWorld.position.z + Math.sin(_time * 0.3) * 4.6);
+    belt.rotation.y += dt * 0.025;
+    twinkle.size = 2.6 + Math.sin(_time * 2.2) * 0.7;
+    for (const m of waves) {
+      const life = m.userData.life = Math.max(0, m.userData.life - dt * 2.4);
+      m.visible = life > 0;
+      m.scale.setScalar(0.5 + (1 - life * life) * (m.userData.size ?? 1));
+      m.material.opacity = life * 0.8;
+    }
+  }
+
+  // cabinet bulbs and playfield lamps fade like real filaments
+  for (const [mesh, list] of [[bulbMesh, bulbs], [lampMesh, lamps]]) {
+    list.forEach((l, i) => { l.v = THREE.MathUtils.damp(l.v, live && l.on() ? 1 : 0, 14, dt); mesh.setColorAt(i, _lampColor.lerpColors(l.lo, l.hi, l.v)); });
+    mesh.instanceColor.needsUpdate = true;
+  }
+
+  // sparks
+  if (live) {
+    const pos = particles.geometry.attributes.position;
+    pData.forEach((p, i) => {
+      if (p.life <= 0) { pos.setXYZ(i, 0, -999, 0); return; }
+      p.life -= dt; p.vy -= 9 * dt;
+      p.x += p.vx * dt; p.y = Math.max(0.05, p.y + p.vy * dt); p.z += p.vz * dt;
+      pos.setXYZ(i, p.x, p.y, p.z);
+    });
+    pos.needsUpdate = true;
+  }
+
+  $('balls').textContent = state === 'playing' ? `BALLS ${balls} · ×${mult}${ballSave > 0 && ball.launched ? ' · SAVE' : ''}${extras.length ? ' · MULTIBALL' : ''}${combo >= 3 ? ` · COMBO ${combo}` : ''}` : '';
+}
+
+
+// =============================================================================
+// THE FRAME, PART TWO: screens, rounds and the loop. Keep it.
+// =============================================================================
+$('best').textContent = best === null ? '—' : formatScore(best);
+
+function show(next) {
+  state = next;
+  for (const id of ['title', 'paused', 'over', 'help']) $(id).classList.toggle('show', id === next || (id === 'over' && next === 'won'));
+}
+
+function startRound() {
+  reset();
+  _stepPressed.clear();               // the key that started the round is not its first move
+  _stepClicks.clear();
+  show('playing');
+  sound(440, 0.12, 'square', 880);
+}
+
+function endRound(won, { title, detail } = {}) {
+  if (state !== 'playing') return;
+  // A first round that scored nothing sets no best worth cheering.
+  const isBest = BEST_IS === 'lower' ? won && (best === null || score < best) : score > (best ?? 0);
+  if (isBest) { best = score; saved.set('best', best); $('best').textContent = formatScore(best); }
+  $('over-title').textContent = title ?? (won ? 'YOU WIN' : 'GAME OVER');
+  $('over-detail').textContent = detail ?? `Score ${formatScore(score)}`;
+  $('over-best').textContent = isBest ? 'New best!' : '';
+  show(won ? 'won' : 'over');
+}
+
+for (const line of document.querySelectorAll('.leave')) line.hidden = history.length <= 1;
+
+// The loop: keys → fixed-step simulation → draw → render. Game rules never run in draw.
+const STEP = 1 / 120, _clock = new THREE.Clock();
+let _accumulator = 0;
+
+function frame() {
+  const dt = Math.min(_clock.getDelta(), 0.1);       // a hidden window must not leap ahead
+
+  if (wasPressed('mute')) { _muted = !_muted; saved.set('muted', _muted); }
+  if (state === 'help') {
+    if (_pressed.size) show(_helpFrom);
+  } else if (wasPressed('help') && state !== 'playing') {
+    _helpFrom = state;
+    show('help');
+  } else if ((state === 'title' || state === 'over' || state === 'won') && wasPressed('pause') && history.length > 1) {
+    history.back();                                      // back to Game Vibes, which opened the game
+  } else if (state === 'title' || state === 'over' || state === 'won') {
+    const kept = typeof screenInput === 'function' && [..._pressed].some(code => screenInput(code));
+    if (!kept && (wasPressed('action') || wasClicked(0))) startRound();
+  } else if (state === 'paused') {
+    if (wasPressed('pause')) show('playing');
+    else if (wasPressed('leave') && history.length > 1) history.back();   // back to Game Vibes, mid-round
+  } else if (wasPressed('pause')) {
+    show('paused');
+  } else {
+    _accumulator += dt;
+    for (let steps = 0; _accumulator >= STEP && steps < 12 && state === 'playing'; steps++) {
+      _inStep = true;
+      update(STEP);
+      _inStep = false;
+      _stepPressed.clear();
+      _stepClicks.clear();
+      _accumulator -= STEP;
+    }
+  }
+  if (state !== 'playing') { _accumulator = 0; _stepPressed.clear(); _stepClicks.clear(); }
+  _pressed.clear();
+  _clicks.clear();
+
+  if (typeof draw === 'function') draw(dt, _accumulator / STEP);
+  $('score').textContent = formatScore(score);
+  shake = Math.max(0, shake - dt * 2.2);
+  const t2 = shake * shake * 0.9;
+  const shakeX = (Math.random() - 0.5) * t2, shakeY = (Math.random() - 0.5) * t2, roll = (Math.random() - 0.5) * t2 * 0.04;
+  camera.position.x += shakeX;
+  camera.position.y += shakeY;
+  camera.rotation.z += roll;
+  if (composer) composer.render(); else renderer.render(scene, camera);
+  camera.position.x -= shakeX;
+  camera.position.y -= shakeY;
+  camera.rotation.z -= roll;
+}
+
+build();
+if (typeof resized === 'function') resized();
+reset();
+renderer.setAnimationLoop(frame);
+</script>
+</body>
+</html>
